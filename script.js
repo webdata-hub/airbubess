@@ -1,0 +1,3947 @@
+/* =====================================================================
+   AIRBUBESS — Prototype front-end autonome (démo)
+   ===================================================================== */
+
+/* ---------------------- DONNÉES : LOCALISATION SÉNÉGAL ---------------------- */
+const REGIONS = {
+  "Dakar": { villes: {
+    "Dakar": ["Plateau","Médina","Fann","Point E","Mermoz","Ouakam","Ngor","Yoff","Almadies","Grand Yoff","Sicap Liberté","Parcelles Assainies","HLM","Grand Dakar"],
+    "Pikine": ["Pikine Nord","Pikine Sud","Guinaw Rail","Thiaroye","Yeumbeul"],
+    "Guédiawaye": ["Golf Sud","Sam Notaire","Wakhinane","Médina Gounass"],
+    "Rufisque": ["Rufisque Centre","Bargny","Sangalkam","Diamniadio"]
+  }},
+  "Thiès": { villes: {
+    "Thiès": ["Thiès Nord","Thiès Sud","Randoulène","Grand Standing"],
+    "Mbour": ["Saly","Somone","Ngaparou","Mbour Centre"],
+    "Tivaouane": ["Tivaouane Centre","Pire"]
+  }},
+  "Saint-Louis": { villes: {
+    "Saint-Louis": ["Sor","Ndar Toute","Guet Ndar","Léona"],
+    "Richard Toll": ["Centre","Khouma"]
+  }},
+  "Diourbel": { villes: {
+    "Diourbel": ["Centre","Escale"],
+    "Touba": ["Darou Khoudoss","Ndamatou","Guédé"],
+    "Mbacké": ["Centre"]
+  }},
+  "Louga": { villes: { "Louga": ["Centre","Keur Serigne Louga"], "Kébémer": ["Centre"] }},
+  "Fatick": { villes: { "Fatick": ["Centre"], "Foundiougne": ["Centre"], "Gossas": ["Centre"] }},
+  "Kaolack": { villes: { "Kaolack": ["Centre","Léona","Médina Mbaba"], "Nioro du Rip": ["Centre"] }},
+  "Kaffrine": { villes: { "Kaffrine": ["Centre"], "Birkelane": ["Centre"] }},
+  "Tambacounda": { villes: { "Tambacounda": ["Centre","Abattoir"], "Bakel": ["Centre"] }},
+  "Kédougou": { villes: { "Kédougou": ["Centre"], "Salémata": ["Centre"] }},
+  "Kolda": { villes: { "Kolda": ["Centre"], "Vélingara": ["Centre"] }},
+  "Sédhiou": { villes: { "Sédhiou": ["Centre"], "Goudomp": ["Centre"] }},
+  "Ziguinchor": { villes: { "Ziguinchor": ["Centre","Lyndiane","Boucotte"], "Bignona": ["Centre"] }},
+  "Matam": { villes: { "Matam": ["Centre"], "Kanel": ["Centre"] }}
+};
+
+/* ---------------------- DONNÉES : CATÉGORIES ---------------------- */
+const CATEGORIES = [
+  { id:'vehicules', name:'Véhicules', icon:'🚗', subs:[
+    { id:'voitures', name:'Voitures', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'modele',label:'Modèle',type:'text'},
+      {name:'annee',label:'Année',type:'number'},{name:'kilometrage',label:'Kilométrage (km)',type:'number'},
+      {name:'carburant',label:'Carburant',type:'select',options:['Essence','Diesel','Hybride','Électrique']},
+      {name:'boite',label:'Boîte de vitesse',type:'select',options:['Manuelle','Automatique']}]},
+    { id:'motos', name:'Motos & Scooters', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'annee',label:'Année',type:'number'},
+      {name:'cylindree',label:'Cylindrée (cc)',type:'number'}]},
+    { id:'location-voitures', name:'Location de voitures', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'prixJour',label:'Prix par jour (FCFA)',type:'number'}]}
+  ]},
+  { id:'immobilier', name:'Immobilier', icon:'🏠', subs:[
+    { id:'appartements-vente', name:'Appartements - Vente', fields:[
+      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'},
+      {name:'etage',label:'Étage',type:'text'}]},
+    { id:'maisons-vente', name:'Maisons - Vente', fields:[
+      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'}]},
+    { id:'terrains', name:'Terrains', fields:[
+      {name:'superficie',label:'Superficie (m²)',type:'number'},
+      {name:'titre',label:'Titre foncier',type:'select',options:['Titre foncier','Bail','Délibération','Autre']}]},
+    { id:'location-immobilier', name:'Location', fields:[
+      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'},
+      {name:'loyerMensuel',label:'Loyer mensuel (FCFA)',type:'number'}]}
+  ]},
+  { id:'electronique', name:'Électronique', icon:'📱', subs:[
+    { id:'telephones', name:'Téléphones', fields:[
+      {name:'marque',label:'Marque',type:'text'},
+      {name:'stockage',label:'Stockage',type:'select',options:['16GB','32GB','64GB','128GB','256GB','512GB']},
+      {name:'etat',label:'État',type:'select',options:['Neuf','Comme neuf','Bon état','Occasion']}]},
+    { id:'ordinateurs', name:'Ordinateurs', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'ram',label:'RAM (Go)',type:'number'},
+      {name:'stockage',label:'Stockage',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]},
+    { id:'tablettes', name:'Tablettes', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]}
+  ]},
+  { id:'mode', name:'Mode', icon:'👗', subs:[
+    { id:'vetements', name:'Vêtements', fields:[
+      {name:'taille',label:'Taille',type:'text'},{name:'genre',label:'Genre',type:'select',options:['Homme','Femme','Enfant','Unisexe']}]},
+    { id:'chaussures', name:'Chaussures', fields:[
+      {name:'pointure',label:'Pointure',type:'number'},{name:'genre',label:'Genre',type:'select',options:['Homme','Femme','Enfant']}]},
+    { id:'accessoires-mode', name:'Accessoires', fields:[{name:'type',label:'Type',type:'text'}]}
+  ]},
+  { id:'maison-jardin', name:'Maison & Jardin', icon:'🛋️', subs:[
+    { id:'meubles', name:'Meubles', fields:[
+      {name:'matiere',label:'Matière',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]},
+    { id:'electromenager', name:'Électroménager', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]}
+  ]},
+  { id:'emploi', name:'Emploi', icon:'💼', subs:[
+    { id:'offres-emploi', name:"Offres d'emploi", fields:[
+      {name:'contrat',label:'Type de contrat',type:'select',options:['CDI','CDD','Stage','Freelance']},
+      {name:'secteur',label:'Secteur',type:'text'}]},
+    { id:'demandes-emploi', name:"Demandes d'emploi", fields:[
+      {name:'domaine',label:'Domaine',type:'text'},{name:'experience',label:"Années d'expérience",type:'number'}]}
+  ]},
+  { id:'services', name:'Services', icon:'🛠️', subs:[
+    { id:'cours', name:'Cours & Formations', fields:[
+      {name:'matiere',label:'Matière',type:'text'},{name:'niveau',label:'Niveau',type:'text'}]},
+    { id:'reparation', name:'Réparation', fields:[{name:'domaine',label:'Domaine',type:'text'}]},
+    { id:'evenementiel', name:'Événementiel', fields:[{name:'typeEvenement',label:"Type d'événement",type:'text'}]}
+  ]},
+  { id:'loisirs', name:'Loisirs & Divers', icon:'🎮', subs:[
+    { id:'jeux-videos', name:'Jeux vidéo', fields:[{name:'plateforme',label:'Plateforme',type:'text'}]},
+    { id:'sport', name:'Sport & Loisirs', fields:[{name:'type',label:'Type',type:'text'}]}
+  ]},
+  { id:'animaux', name:'Animaux', icon:'🐾', subs:[
+    { id:'chiens-chats', name:'Chiens & Chats', fields:[
+      {name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
+    { id:'volailles-betail', name:'Volailles & Bétail', fields:[
+      {name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]}
+  ]},
+  { id:'agriculture', name:'Agriculture', icon:'🌾', subs:[
+    { id:'materiel-agricole', name:'Matériel agricole', fields:[{name:'type',label:'Type de matériel',type:'text'}]},
+    { id:'recoltes', name:'Récoltes & Produits', fields:[
+      {name:'produit',label:'Produit',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]}
+  ]}
+];
+
+/* ---------------------- UTILITAIRES IMAGES PLACEHOLDER (offline) ---------------------- */
+function ph(label, hue){
+  const bg1 = `hsl(${hue},60%,52%)`, bg2 = `hsl(${(hue+45)%360},60%,34%)`;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='480' height='360'>
+    <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
+    <stop offset='0' stop-color='${bg1}'/><stop offset='1' stop-color='${bg2}'/></linearGradient></defs>
+    <rect width='480' height='360' fill='url(#g)'/>
+    <text x='50%' y='50%' font-size='30' fill='white' font-family='Arial, sans-serif' font-weight='bold'
+     text-anchor='middle' dominant-baseline='middle'>${label}</text></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+/* ---------------------- DONNÉES : UTILISATEURS DÉMO ---------------------- */
+const DEMO_USERS = [
+  { id:'u1', name:'Moussa Diop', phone:'77 123 45 67', email:'moussa.diop@example.sn', type:'particulier', role:'user', blocked:false },
+  { id:'u2', name:'Fatou Sarr', phone:'70 234 56 78', email:'fatou.sarr@example.sn', type:'particulier', role:'user', blocked:false },
+  { id:'u3', name:'Aïssatou Ndiaye', phone:'76 345 67 89', email:'aissatou.ndiaye@example.sn', type:'particulier', role:'user', blocked:false },
+  { id:'u4', name:'Sénégal Auto Plus', phone:'33 821 45 67', email:'contact@senegalautoplus.sn', type:'pro', role:'user', blocked:false, shopDesc:"Concessionnaire de véhicules d'occasion importés d'Europe, basé à Dakar depuis 2015." },
+  { id:'u5', name:'Ibrahima Fall', phone:'78 456 78 90', email:'ibrahima.fall@example.sn', type:'particulier', role:'user', blocked:false },
+  { id:'u6', name:'Boutique Teranga Mobile', phone:'33 855 12 34', email:'contact@terangamobile.sn', type:'pro', role:'user', blocked:false, shopDesc:"Vente de téléphones et accessoires neufs et reconditionnés, garantie incluse." },
+  { id:'u7', name:'Khadija Ba', phone:'77 567 89 01', email:'khadija.ba@example.sn', type:'particulier', role:'user', blocked:false },
+  { id:'u8', name:'Mamadou Sow', phone:'76 678 90 12', email:'mamadou.sow@example.sn', type:'particulier', role:'user', blocked:false }
+];
+
+/* ---------------------- DONNÉES : ANNONCES DÉMO ---------------------- */
+function daysAgo(n){ return Date.now() - n*86400000; }
+const DEMO_ADS = [
+  { id:'ad1', title:'Toyota RAV4 2018 full options', description:"Toyota RAV4 2018, importée d'Europe, entretien à jour, climatisation, caméra de recul, jantes alu. Véhicule visible aux Almadies, dossier complet disponible.",
+    price:12500000, gratuit:false, category:'vehicules', subcategory:'voitures', region:'Dakar', ville:'Dakar', quartier:'Almadies',
+    photos:[ph('Toyota RAV4','12'),ph('Intérieur','200'),ph('Arrière véhicule','30')], sellerId:'u4', status:'Validee',
+    badges:['premium'], createdAt:daysAgo(1), views:212, attrs:{marque:'Toyota',modele:'RAV4',annee:2018,kilometrage:78000,carburant:'Essence',boite:'Automatique'} },
+  { id:'ad2', title:'Yamaha DT 125 en bon état', description:"Moto Yamaha DT 125, papiers en règle, idéale pour la ville comme pour la brousse. Peu servie.",
+    price:950000, gratuit:false, category:'vehicules', subcategory:'motos', region:'Thiès', ville:'Mbour', quartier:'Saly',
+    photos:[ph('Yamaha DT125','200')], sellerId:'u5', status:'Validee', badges:[], createdAt:daysAgo(3), views:64,
+    attrs:{marque:'Yamaha',annee:2016,cylindree:125} },
+  { id:'ad3', title:'Location Hyundai i10 - courte et longue durée', description:"Location de Hyundai i10 climatisée, avec ou sans chauffeur. Disponible immédiatement à Yoff.",
+    price:25000, gratuit:false, category:'vehicules', subcategory:'location-voitures', region:'Dakar', ville:'Dakar', quartier:'Yoff',
+    photos:[ph('Hyundai i10','340')], sellerId:'u4', status:'Validee', badges:['urgent','pro'], createdAt:daysAgo(0), views:98,
+    attrs:{marque:'Hyundai',prixJour:25000} },
+  { id:'ad4', title:'Appartement 3 pièces avec vue mer - Almadies', description:"Bel appartement de 3 pièces situé aux Almadies, proche de la plage, résidence sécurisée avec ascenseur et parking.",
+    price:85000000, gratuit:false, category:'immobilier', subcategory:'appartements-vente', region:'Dakar', ville:'Dakar', quartier:'Almadies',
+    photos:[ph('Appartement Almadies','160'),ph('Salon','170'),ph('Cuisine équipée','180')], sellerId:'u2', status:'Validee',
+    badges:['premium'], createdAt:daysAgo(2), views:301, attrs:{superficie:120,chambres:3,etage:'4ème étage'} },
+  { id:'ad5', title:'Villa duplex à Saly avec piscine', description:"Villa duplex 5 chambres avec piscine privée, jardin arboré, idéale pour résidence secondaire ou location saisonnière.",
+    price:120000000, gratuit:false, category:'immobilier', subcategory:'maisons-vente', region:'Thiès', ville:'Mbour', quartier:'Saly',
+    photos:[ph('Villa Saly','20'),ph('Piscine','195')], sellerId:'u3', status:'Validee', badges:[], createdAt:daysAgo(5), views:145,
+    attrs:{superficie:400,chambres:5} },
+  { id:'ad6', title:'Terrain titré 300m² à Diamniadio', description:"Terrain titré, viabilisé, bien situé proche de la nouvelle ville de Diamniadio. Idéal pour construction ou investissement.",
+    price:15000000, gratuit:false, category:'immobilier', subcategory:'terrains', region:'Dakar', ville:'Rufisque', quartier:'Diamniadio',
+    photos:[ph('Terrain Diamniadio','90')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(6), views:88,
+    attrs:{superficie:300,titre:'Titre foncier'} },
+  { id:'ad7', title:'Studio meublé à louer - Sicap Liberté', description:"Studio meublé, cuisine équipée, eau et électricité inclus. Quartier calme, proche des commerces.",
+    price:150000, gratuit:false, category:'immobilier', subcategory:'location-immobilier', region:'Dakar', ville:'Dakar', quartier:'Sicap Liberté',
+    photos:[ph('Studio meublé','260')], sellerId:'u2', status:'Validee', badges:['urgent'], createdAt:daysAgo(0), views:176,
+    attrs:{superficie:28,chambres:1,loyerMensuel:150000} },
+  { id:'ad8', title:'iPhone 13 Pro Max 256GB', description:"iPhone 13 Pro Max, 256GB, coloris graphite, batterie à 91%, aucune rayure, avec chargeur et boîte d'origine.",
+    price:450000, gratuit:false, category:'electronique', subcategory:'telephones', region:'Dakar', ville:'Dakar', quartier:'Plateau',
+    photos:[ph('iPhone 13 Pro Max','260'),ph('Boîte + accessoires','265')], sellerId:'u6', status:'Validee', badges:['premium','pro'],
+    createdAt:daysAgo(1), views:409, attrs:{marque:'Apple',stockage:'256GB',etat:'Comme neuf'} },
+  { id:'ad9', title:'MacBook Air M1 2020', description:"MacBook Air M1, 8Go RAM, 256Go SSD, très bon état, utilisé pour bureautique uniquement.",
+    price:620000, gratuit:false, category:'electronique', subcategory:'ordinateurs', region:'Dakar', ville:'Dakar', quartier:'Mermoz',
+    photos:[ph('MacBook Air M1','210')], sellerId:'u8', status:'Validee', badges:[], createdAt:daysAgo(4), views:132,
+    attrs:{marque:'Apple',ram:8,stockage:'256GB SSD',etat:'Occasion'} },
+  { id:'ad10', title:'Samsung Galaxy Tab S6', description:"Tablette Samsung Galaxy Tab S6 avec stylet S Pen, écran AMOLED, très bon état général.",
+    price:180000, gratuit:false, category:'electronique', subcategory:'tablettes', region:'Kaolack', ville:'Kaolack', quartier:'Centre',
+    photos:[ph('Galaxy Tab S6','280')], sellerId:'u7', status:'En_attente', badges:[], createdAt:daysAgo(0), views:5,
+    attrs:{marque:'Samsung',etat:'Bon état'} },
+  { id:'ad11', title:'Ensemble boubou sénégalais homme brodé', description:"Bel ensemble traditionnel brodé main, tissu bazin riche, taille M/L, porté une seule fois.",
+    price:25000, gratuit:false, category:'mode', subcategory:'vetements', region:'Diourbel', ville:'Touba', quartier:'Darou Khoudoss',
+    photos:[ph('Boubou brodé','40')], sellerId:'u3', status:'Validee', badges:[], createdAt:daysAgo(7), views:47,
+    attrs:{taille:'M/L',genre:'Homme'} },
+  { id:'ad12', title:'Chaussures Nike Air Max (import)', description:"Baskets Nike Air Max pointure 42, très peu portées.",
+    price:35000, gratuit:false, category:'mode', subcategory:'chaussures', region:'Dakar', ville:'Guédiawaye', quartier:'Golf Sud',
+    photos:[ph('Nike Air Max','340')], sellerId:'u5', status:'Refusee', refusalReason:"Suspicion de contrefaçon — merci de fournir une preuve d'authenticité.",
+    badges:[], createdAt:daysAgo(2), views:12, attrs:{pointure:42,genre:'Homme'} },
+  { id:'ad13', title:'Canapé 5 places en cuir', description:"Canapé 5 places en cuir véritable, très confortable, état impeccable, cause déménagement.",
+    price:275000, gratuit:false, category:'maison-jardin', subcategory:'meubles', region:'Dakar', ville:'Dakar', quartier:'Parcelles Assainies',
+    photos:[ph('Canapé cuir','25')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(3), views:71,
+    attrs:{matiere:'Cuir',etat:'Occasion'} },
+  { id:'ad14', title:'Réfrigérateur Samsung 350L', description:"Réfrigérateur Samsung 350 litres, No Frost, très économe en énergie, fonctionne parfaitement.",
+    price:195000, gratuit:false, category:'maison-jardin', subcategory:'electromenager', region:'Saint-Louis', ville:'Saint-Louis', quartier:'Sor',
+    photos:[ph('Réfrigérateur Samsung','205')], sellerId:'u2', status:'Validee', badges:[], createdAt:daysAgo(5), views:54,
+    attrs:{marque:'Samsung',etat:'Occasion'} },
+  { id:'ad15', title:'Recrutement Développeur Web Junior', description:"Notre boutique recherche un développeur web junior (HTML, CSS, JS) pour renforcer notre équipe technique à Dakar. Salaire selon profil et expérience.",
+    price:0, gratuit:true, category:'emploi', subcategory:'offres-emploi', region:'Dakar', ville:'Dakar', quartier:'Plateau',
+    photos:[ph('Recrutement Dev Web','215')], sellerId:'u6', status:'Validee', badges:['pro'], createdAt:daysAgo(1), views:233,
+    attrs:{contrat:'CDI',secteur:'Informatique'} },
+  { id:'ad16', title:'Cours particuliers de Mathématiques - Terminale', description:"Professeur expérimenté propose des cours particuliers de mathématiques niveau Terminale S, à domicile ou en ligne.",
+    price:5000, gratuit:false, category:'services', subcategory:'cours', region:'Dakar', ville:'Dakar', quartier:'Sicap Liberté',
+    photos:[ph('Cours Maths','230')], sellerId:'u7', status:'Validee', badges:[], createdAt:daysAgo(2), views:66,
+    attrs:{matiere:'Mathématiques',niveau:'Terminale'} },
+  { id:'ad17', title:'Chiot Berger Allemand pure race', description:"Chiot berger allemand de 3 mois, vacciné et vermifugé, pedigree disponible sur demande.",
+    price:150000, gratuit:false, category:'animaux', subcategory:'chiens-chats', region:'Thiès', ville:'Thiès', quartier:'Thiès Nord',
+    photos:[ph('Chiot Berger Allemand','35')], sellerId:'u8', status:'En_attente', badges:['urgent'], createdAt:daysAgo(0), views:19,
+    attrs:{race:'Berger Allemand',age:3} },
+  { id:'ad18', title:'Sac de riz brisé 50kg - qualité supérieure', description:"Riz brisé local de qualité supérieure, sac de 50kg, disponible en grande quantité pour revendeurs.",
+    price:22500, gratuit:false, category:'agriculture', subcategory:'recoltes', region:'Kaolack', ville:'Kaolack', quartier:'Centre',
+    photos:[ph('Riz brisé 50kg','50')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(6), views:39,
+    attrs:{produit:'Riz brisé',quantite:50} }
+];
+
+const DEMO_REPORTS = [
+  { id:'rep1', adId:'ad12', reason:'Contenu suspect (contrefaçon)', message:"Ces baskets ressemblent à une contrefaçon, le prix est anormalement bas.", reporterName:'Ibrahima Fall', createdAt:daysAgo(1), resolved:false },
+  { id:'rep2', adId:'ad8', reason:'Prix suspect', message:"Prix très bas pour un iPhone 13 Pro Max en bon état, à vérifier.", reporterName:'Khadija Ba', createdAt:daysAgo(0), resolved:false }
+];
+
+const CHAT_REPLIES = [
+  "Bonjour, oui l'annonce est toujours disponible.",
+  "Le prix affiché est légèrement négociable selon la quantité.",
+  "Vous pouvez venir voir l'article demain matin si vous êtes disponible ?",
+  "D'accord, je vous envoie ma localisation par la suite.",
+  "Merci pour votre intérêt, je reviens vers vous rapidement.",
+  "Oui bien sûr, on peut se rencontrer à un endroit qui vous arrange.",
+  "Le paiement se fait à la remise, en espèces ou par Wave/Orange Money.",
+  "Pas de souci, dites-moi l'heure qui vous convient le mieux."
+];
+
+/* ---------------------- DONNÉES : BANNIÈRES PARTENAIRES (publicité) ---------------------- */
+const PARTNERS = [
+  { id:'wave', name:'Wave', icon:'💸', tagline:"Envoyez et recevez de l'argent gratuitement, en un instant, partout au Sénégal.", cta:"Télécharger l'app", gradient:'linear-gradient(120deg,#00B5E2,#0071B9)' },
+  { id:'orange', name:'Orange Money', icon:'📲', tagline:"Payez vos achats et transférez de l'argent, même sans internet.", cta:'Découvrir', gradient:'linear-gradient(120deg,#FF8B00,#E2571B)' },
+  { id:'yobante', name:'Yobante Express', icon:'🚚', tagline:"Livraison rapide et sécurisée de vos colis partout au Sénégal, suivi en temps réel.", cta:'Expédier maintenant', gradient:'linear-gradient(120deg,#22B573,#0B7A44)' },
+  { id:'teranga', name:'Teranga Assurance', icon:'🛡️', tagline:"Assurance auto et habitat dès 25 000 FCFA par an, souscription en ligne.", cta:'Obtenir un devis', gradient:'linear-gradient(120deg,#7B3FE4,#4A22B8)' },
+  { id:'dakarweb', name:'Dakar Web Studio', icon:'💼', tagline:"Créez votre boutique en ligne et vendez davantage vos produits sur Airbubess.", cta:'Créer mon site', gradient:'linear-gradient(120deg,#F0326E,#B0125B)' }
+];
+
+/* ---------------------- VALIDATION ANTI-FAUX COMPTES (contrôles de format côté navigateur) ---------------------- */
+// Domaines email jetables/temporaires couramment utilisés pour créer de faux comptes
+const DISPOSABLE_EMAIL_DOMAINS = [
+  'mailinator.com','tempmail.com','temp-mail.org','guerrillamail.com','10minutemail.com',
+  'yopmail.com','trashmail.com','throwawaymail.com','fakeinbox.com','getnada.com',
+  'dispostable.com','sharklasers.com','maildrop.cc','mintemail.com','moakt.com'
+];
+function isValidEmailFormat(email){
+  return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(email);
+}
+function isDisposableEmail(email){
+  const domain = email.split('@')[1];
+  return domain ? DISPOSABLE_EMAIL_DOMAINS.includes(domain.toLowerCase()) : false;
+}
+function isValidSenegalPhone(raw){
+  // Accepte les formats: 77 123 45 67 / 771234567 / +221 77 123 45 67 / 221771234567
+  let digits = raw.replace(/[\s.\-]/g, '');
+  digits = digits.replace(/^\+?221/, '');
+  // Mobile sénégalais : 9 chiffres commençant par 70, 75, 76, 77 ou 78
+  if(/^(70|75|76|77|78)\d{7}$/.test(digits)) return true;
+  // Fixe sénégalais (Dakar/régions) : 9 chiffres commençant par 3
+  if(/^3\d{8}$/.test(digits)) return true;
+  return false;
+}
+
+/* ---------------------- ÉTAT DE L'APPLICATION ---------------------- */
+const App = {
+  state: {
+    ads: JSON.parse(JSON.stringify(DEMO_ADS)),
+    users: DEMO_USERS,
+    reports: JSON.parse(JSON.stringify(DEMO_REPORTS)),
+    currentUser: null,
+    favorites: new Set(),
+    chats: [
+      { id:'c1', adId:'ad4', adTitle:'Appartement 3 pièces avec vue mer - Almadies', withId:'u2', withName:'Fatou Sarr',
+        messages:[
+          {from:'them', text:"Bonjour, votre appartement aux Almadies est-il toujours disponible ?", time:'09:12'},
+          {from:'me', text:"Bonjour, oui il est toujours disponible !", time:'09:20'},
+          {from:'them', text:"Parfait, le prix est-il négociable ?", time:'09:22'}
+        ]},
+      { id:'c2', adId:'ad1', adTitle:'Toyota RAV4 2018 full options', withId:'u4', withName:'Sénégal Auto Plus',
+        messages:[
+          {from:'them', text:"Bonjour, merci pour votre intérêt pour la Toyota RAV4.", time:'Hier'},
+          {from:'me', text:"Bonjour, est-ce que le véhicule a eu un accident ?", time:'Hier'},
+          {from:'them', text:"Non aucun accident, entretien à jour, dossier complet disponible.", time:'Hier'}
+        ]}
+    ],
+    filters: { category:null, subcategory:null, region:null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:'', gratuitOnly:false },
+    postDraft: null,
+    otp: { method:'phone', contact:'', code:'', onSuccess:null },
+    activeChatId:'c1',
+    notifs: [],        // notifications serveur de l'utilisateur connecté
+    pendingChatId: null, // conversation à ouvrir après connexion (clic sur notification)
+    banners: null,       // bannières partenaires/sponsors chargées depuis le serveur (gérables dans l'admin)
+    bnEditorId: null,    // bannière en cours d'édition dans l'admin (null = création)
+    bnImgDraft: null,    // image (dataURL) en attente d'enregistrement dans l'éditeur de bannière
+    bnVideoDraft: null,  // vidéo (dataURL) en attente d'enregistrement dans l'éditeur de bannière
+    bnGlobalOpen: false, // panneau « Dégradé global » (couleurs appliquées à toutes les bannières)
+    creditPartners: null, // partenaires de crédit chargés du serveur (simulateur immo/véhicules)
+    cpEditorId: null,     // partenaire de crédit en cours d'édition dans l'admin (null = création)
+    cpImgDraft: null,     // logo (dataURL) en attente d'enregistrement dans l'éditeur crédit
+    siteSettings: null,   // réglages du site (logo, nom, textes du pied de page, réseaux sociaux)
+    siteLogoDraft: null,  // logo (dataURL) en attente dans l'onglet admin « Site » ('' = revenir au logo d'origine)
+    defaultLogoSrc: null, // src du logo d'origine capturé avant tout usage (data URI en pack autonome, /logo.png en serveur)
+    partnerIndex: 0,
+    vitrinePackOn: true,
+    vitrineShares: {},
+    simulatedRevenue: 0,
+    adminTab: 'overview',
+    adminAdFilter: 'all',
+    adminAuthed: false,  // session administrateur vérifiée côté serveur (jeton en sessionStorage)
+    aiOpen: false,       // panneau de l'assistante IA ouvert ?
+    aiBusy: false,       // requête LLM en cours
+    aiHistory: [],       // historique de conversation [{role, content}]
+    aiGreeted: false,    // l'assistante a-t-elle déjà été ouverte par le visiteur ? (stoppe les clin d'œil)
+    aiWinkTimer: null    // intervalle de rappel du clin d'œil
+  },
+
+  /* ---------- INITIALISATION ---------- */
+  init(){
+    /* Capture du src du logo d'origine AVANT tout usage : dans le pack autonome
+       (fichier ouvert en file:// ou hébergé sans serveur) le shell embarque le logo
+       en data URI, tandis que la version serveur référence /logo.png. Sans cette
+       capture, le pack remplacerait le logo intégré par /logo.png inexistant →
+       image cassée déformée (en-tête, bulle et panneau de l'assistante). */
+    const headerLogo = document.querySelector('header.site-header .logo img');
+    if(headerLogo && headerLogo.src && !this.state.defaultLogoSrc) this.state.defaultLogoSrc = headerLogo.src;
+    this.renderCatNav();
+    this.populateRegionSelect(document.getElementById('searchRegion'), true);
+    this.startPartnerBanner();
+    this.loadSiteSettings();
+    document.getElementById('searchInput').addEventListener('keydown', e=>{ if(e.key==='Enter') this.doHeaderSearch(); });
+    document.getElementById('hamburgerBtn').addEventListener('click', ()=>this.openMobileMenu());
+    window.addEventListener('hashchange', ()=>this.route());
+    // Porte dérobée administrateur : Ctrl + Alt + A (ou Cmd + Alt + A sur Mac).
+    // Aucun bouton, aucun lien, aucun indice visible sur le site public.
+    document.addEventListener('keydown', e=>{
+      if((e.ctrlKey||e.metaKey) && e.altKey && !e.shiftKey && (e.code==='KeyA' || (e.key||'').toLowerCase()==='a')){
+        e.preventDefault();
+        this.openAdminAccess();
+      }
+    });
+    this.route();
+    this.initNotificationSystem();
+    this.initAssistant();
+  },
+
+  route(){
+    const hash = (location.hash.replace('#','') || 'home').replace(/^\//,'');
+    const [view, param] = hash.split(':');
+    window.scrollTo(0,0);
+    // La zone bannières partenaires (2 carrés + carrousel défilant) n'est affichée que sur l'accueil
+    const zone = document.getElementById('bannerZone');
+    if(zone) zone.style.display = (view==='home') ? '' : 'none';
+    switch(view){
+      case 'home': this.renderHome(); break;
+      case 'listings': this.renderListings(); break;
+      case 'ad': this.renderAdDetail(param); break;
+      case 'post': this.renderPostForm(); break;
+      case 'account': this.renderAccount(param||'annonces'); break;
+      case 'favoris': this.renderFavoris(); break;
+      case 'chat': this.renderChat(param); break;
+      case 'vitrine': this.renderVitrine(param); break;
+      case 'moderation': this.renderAdmin('annonces'); break;
+      case 'admin': this.renderAdmin(param||'overview'); break;
+      case 'pro-info': this.renderProInfo(); break;
+      case 'report-info': this.renderSafetyInfo(); break;
+      case 'info': this.renderInfoPage(param); break;
+      default: this.renderHome();
+    }
+    // L'assistante reste disponible partout sauf dans l'espace administrateur
+    const estAdmin = (view==='admin' || view==='moderation');
+    const fab = document.getElementById('aiFab');
+    if(fab) fab.style.display = estAdmin ? 'none' : '';
+    if(estAdmin && !document.getElementById('aiPanel')?.hidden) this.aiToggle(false);
+  },
+
+  go(view, param){
+    const target = param ? `${view}:${param}` : view;
+    if(location.hash.replace('#','') === target){ this.route(); }
+    else { location.hash = target; }
+  },
+
+  /* ---------- UTILITAIRES ---------- */
+  fmtPrice(n){ return new Intl.NumberFormat('fr-FR').format(n) + ' FCFA'; },
+  timeAgo(ts){
+    const diff = Math.floor((Date.now()-ts)/86400000);
+    if(diff<=0) return "Aujourd'hui";
+    if(diff===1) return "Hier";
+    return `il y a ${diff} jours`;
+  },
+  statusLabel(s){ return {En_attente:'En attente', Validee:'Validée', Refusee:'Refusée'}[s] || s; },
+  userById(id){ return this.state.users.find(u=>u.id===id); },
+  catById(id){ return CATEGORIES.find(c=>c.id===id); },
+  subById(catId, subId){ const c=this.catById(catId); return c ? c.subs.find(s=>s.id===subId) : null; },
+  uid(prefix){ return prefix + '_' + Math.random().toString(36).slice(2,9); },
+  escapeHtml(str){ return (str||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); },
+
+  toast(msg, ms){
+    const wrap = document.getElementById('toastWrap');
+    const t = document.createElement('div');
+    t.className = 'toast'; t.textContent = msg;
+    wrap.appendChild(t);
+    setTimeout(()=>{ t.style.opacity='0'; t.style.transition='opacity .3s'; setTimeout(()=>t.remove(),300); }, ms||3200);
+  },
+
+  closeModal(){ document.getElementById('modalRoot').innerHTML=''; },
+  openModal(html){ document.getElementById('modalRoot').innerHTML = `<div class="overlay" onclick="if(event.target===this) App.closeModal()"><div class="modal">${html}</div></div>`; },
+
+  /* ---------- NAV CATÉGORIES + BANNIÈRE PERFORMANCE ---------- */
+  renderCatNav(){
+    document.getElementById('catNav').innerHTML = CATEGORIES.map(c=>
+      `<a onclick="App.filterAndGo('${c.id}')">${c.icon} ${c.name}</a>`
+    ).join('');
+  },
+  filterAndGo(catId){
+    this.state.filters = { category:catId, subcategory:null, region:null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:'', gratuitOnly:false };
+    this.go('listings');
+  },
+  populateRegionSelect(sel, withAll){
+    if(!sel) return;
+    sel.innerHTML = (withAll ? '<option value="">Tout le Sénégal</option>' : '') +
+      Object.keys(REGIONS).map(r=>`<option value="${r}">${r}</option>`).join('');
+  },
+  /* ---------- BANNIÈRES PARTENAIRES (publicité — gérées depuis l'espace admin) ---------- */
+  /* Liste de secours si le serveur ne répond pas : les partenaires d'origine */
+  fallbackBanners(){
+    return PARTNERS.map(p=>({ ...p, img:null, link:'', slot: p.id==='wave' ? 'gauche' : (p.id==='orange' ? 'droit' : 'carrousel'), active:true }));
+  },
+  /* Bannières actives, triées (les inactives ne s'affichent nulle part) */
+  bannerPool(){
+    return (this.state.banners || []).filter(p=>p.active);
+  },
+  /* Dégradé : couleurs admin si définies, sinon champ gradient historique */
+  bannerGrad(p){
+    return (p.c1 && p.c2) ? `linear-gradient(120deg,${p.c1},${p.c2})` : (p.gradient || 'linear-gradient(120deg,#1565C0,#0B7A44)');
+  },
+  /* Charge les bannières depuis le serveur (source : espace admin) */
+  async loadBanners(){
+    try{
+      const r = await fetch('/api/banners', { cache:'no-store' });
+      const d = await r.json();
+      if(d && d.ok && Array.isArray(d.banners) && d.banners.length) this.state.banners = d.banners;
+    }catch(e){ /* hors ligne : valeurs de secours */ }
+    if(!this.state.banners) this.state.banners = this.fallbackBanners();
+    const view = (location.hash.replace('#','') || 'home').split(':')[0].replace(/^\//,'');
+    if(view==='home') this.renderPartnerBanners();
+  },
+  /* Clic sur une bannière → site du partenaire (nouvel onglet) */
+  attachBannerLink(el, p){
+    if(!el) return;
+    if(p && p.link){
+      el.style.cursor = 'pointer';
+      el.onclick = ()=>window.open(p.link, '_blank', 'noopener');
+    } else { el.style.cursor = ''; el.onclick = null; }
+  },
+  startPartnerBanner(){
+    this.renderPartnerBanners();
+    this.loadBanners();
+    this.loadCreditPartners();
+    setInterval(()=>{
+      const pool = this.bannerPool().filter(p=>p.slot==='carrousel');
+      if(!pool.length) return; // carrousel vide : rien à faire défiler
+      this.state.partnerIndex = (this.state.partnerIndex+1) % pool.length;
+      this.renderPartnerCarousel();
+    }, 4500);
+  },
+  /* Attributs communs des vidéos publicitaires (lecture auto, muette, en boucle) */
+  BN_VID_ATTRS: 'autoplay muted loop playsinline disablepictureinpicture',
+
+  /* Média de fond d'une bannière en mode plein : vidéo, image ou grand emoji */
+  bannerFullMedia(p){
+    if(p.video) return `<video class="pb-video-bg" src="${p.video}" ${this.BN_VID_ATTRS}></video>`;
+    if(p.img) return `<img class="pb-video-bg" src="${p.img}" alt="${this.escapeHtml(p.name)}">`;
+    if(p.icon) return `<div class="pb-emoji-full">${p.icon}</div>`;
+    return '';
+  },
+
+  /* Pastille blanche (aucun dégradé) : nom + bouton, lisible sur n'importe quel média */
+  bannerChipHTML(p){
+    return `<div class="pb-media-chip"><span class="pb-chip-name">${this.escapeHtml(p.name)}</span><span class="pb-chip-cta">${this.escapeHtml(p.cta)}</span></div>`;
+  },
+
+  /* Visuel d'une bannière : plein format SANS dégradé (choix admin) ou médaillon sur dégradé */
+  bannerIsFull(p){ return p.bgMode === 'media'; },
+
+  partnerSquareHTML(p){
+    const full = this.bannerIsFull(p);
+    let inner;
+    if(full){
+      inner = this.bannerFullMedia(p) + this.bannerChipHTML(p);
+    } else if(p.video){
+      inner = `<div class="pb-emoji pb-has-img pb-has-video"><video src="${p.video}" ${this.BN_VID_ATTRS}></video></div>`;
+    } else if(p.img){
+      inner = `<div class="pb-emoji pb-has-img"><img src="${p.img}" alt="${this.escapeHtml(p.name)}"></div>`;
+    } else {
+      inner = p.icon ? `<div class="pb-emoji">${p.icon}</div>` : '';
+    }
+    return `
+      <span class="pb-tag">Sponsorisé</span>
+      ${inner}
+      ${full ? '' : `<div class="pb-info">
+        <span class="pb-name">${this.escapeHtml(p.name)}</span>
+        <span class="pb-text">${this.escapeHtml(p.tagline)}</span>
+        <span class="pb-cta">${this.escapeHtml(p.cta)}</span>
+      </div>`}`;
+  },
+  renderPartnerBanners(){
+    const left = document.getElementById('partnerLeft');
+    const right = document.getElementById('partnerRight');
+    const carousel = document.getElementById('partnerCarousel');
+    const zone = document.getElementById('bannerZone');
+    const act = this.bannerPool();
+    const pool = act.filter(p=>p.slot==='carrousel');
+    const leftB  = act.find(p=>p.slot==='gauche') || pool[0] || act[0];
+    const rightB = act.find(p=>p.slot==='droit')  || pool[pool.length-1] || act[act.length-1];
+    if(left){
+      if(leftB){ const full = this.bannerIsFull(leftB); left.style.display=''; left.innerHTML = this.partnerSquareHTML(leftB); left.classList.toggle('pb-full-media', full); left.style.background = full ? '#0A0F1A' : this.bannerGrad(leftB); this.attachBannerLink(left, leftB); }
+      else left.style.display='none';
+    }
+    if(right){
+      if(rightB){ const full = this.bannerIsFull(rightB); right.style.display=''; right.innerHTML = this.partnerSquareHTML(rightB); right.classList.toggle('pb-full-media', full); right.style.background = full ? '#0A0F1A' : this.bannerGrad(rightB); this.attachBannerLink(right, rightB); }
+      else right.style.display='none';
+    }
+    // Adaptation de la grille selon ce qui est réellement affiché
+    if(zone){
+      zone.classList.toggle('no-carousel', !pool.length && !!(leftB || rightB));
+      zone.classList.toggle('only-carousel', !leftB && !rightB && !!pool.length);
+      zone.style.display = (leftB || rightB || pool.length) ? '' : 'none';
+    }
+    this.renderPartnerCarousel();
+  },
+  renderPartnerCarousel(){
+    const el = document.getElementById('partnerCarousel');
+    if(!el) return;
+    const act = this.bannerPool();
+    const pool = act.filter(p=>p.slot==='carrousel');
+    const list = pool.length ? pool : act; // carrousel vide : on fait défiler toutes les bannières actives
+    if(!list.length){ el.style.display='none'; return; }
+    el.style.display='';
+    if(this.state.partnerIndex >= list.length) this.state.partnerIndex = 0;
+    const p = list[this.state.partnerIndex % list.length];
+    const full = this.bannerIsFull(p);
+    el.classList.toggle('pb-full-media', full);
+    el.style.background = full ? '#0A0F1A' : this.bannerGrad(p);
+    this.attachBannerLink(el, p);
+    const visual = full ? '' : (
+      p.video
+        ? `<div class="pb-visual pb-has-img pb-has-video"><video src="${p.video}" ${this.BN_VID_ATTRS}></video></div>`
+        : (p.img
+          ? `<div class="pb-visual pb-has-img"><img src="${p.img}" alt="${this.escapeHtml(p.name)}"></div>`
+          : (p.icon ? `<div class="pb-visual">${p.icon}</div>` : ''))
+    );
+    el.innerHTML = `
+      <span class="pb-tag">Sponsorisé</span>
+      ${full ? this.bannerFullMedia(p) + this.bannerChipHTML(p) : ''}
+      ${full ? '' : `<div class="pb-slide">
+        <div class="pb-text">
+          <div class="pb-title">${this.escapeHtml(p.name)}</div>
+          <p>${this.escapeHtml(p.tagline)}</p>
+          <span class="pb-cta">${this.escapeHtml(p.cta)}</span>
+        </div>
+        ${visual}
+      </div>`}
+      <div class="pb-dots">${list.map((_,d)=>`<span class="${d===this.state.partnerIndex?'active':''}" title="${this.escapeHtml(list[d].name)}" onclick="event.stopPropagation();App.goPartnerSlide(${d})"></span>`).join('')}</div>`;
+  },
+  goPartnerSlide(i){ this.state.partnerIndex = i; this.renderPartnerCarousel(); },
+
+  doHeaderSearch(){
+    const q = document.getElementById('searchInput').value.trim();
+    const region = document.getElementById('searchRegion').value;
+    this.state.filters = { category:null, subcategory:null, region: region||null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:q, gratuitOnly:false };
+    this.go('listings');
+  },
+
+  /* ---------- CARTE ANNONCE ---------- */
+  adCardHTML(ad){
+    const fav = this.state.favorites.has(ad.id);
+    const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('') + (ad.gratuit?'<span class="badge gratuit">Gratuit</span>':'');
+    const locStr = `${ad.quartier}, ${ad.ville}`;
+    const statusTag = ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '';
+    return `<div class="ad-card" onclick="App.go('ad','${ad.id}')">
+      <div class="thumb-wrap">
+        <img src="${ad.photos[0]}" alt="${this.escapeHtml(ad.title)}">
+        <div class="badges">${badgesHtml}</div>
+        <button class="fav-btn ${fav?'active':''}" onclick="event.stopPropagation(); App.toggleFavorite('${ad.id}')">${fav?'♥':'♡'}</button>
+        <button class="share-btn-card" title="Partager cette annonce" aria-label="Partager cette annonce" onclick="event.stopPropagation(); App.shareAd('${ad.id}')">${this.ICONS.share}</button>
+        ${statusTag}
+      </div>
+      <div class="body">
+        <p class="price">${ad.gratuit? 'Gratuit' : this.fmtPrice(ad.price)}</p>
+        <p class="title">${this.escapeHtml(ad.title)}</p>
+        <p class="loc">📍 ${locStr} · ${this.timeAgo(ad.createdAt)}</p>
+      </div>
+    </div>`;
+  },
+  inlineBannerHTML(){
+    return `<div class="inline-banner">
+      <div><h4>Boostez votre annonce 🚀</h4><p>Passez en Premium ou Urgent pour être vu par plus d'acheteurs.</p></div>
+      <button class="btn-secondary" style="background:#fff;" onclick="App.go('post')">En savoir plus</button>
+    </div>`;
+  },
+  adWarningHTML(compact){
+    return `<div class="ad-warning${compact?' compact':''}">
+      <span class="ad-warn-ico">⚠️</span>
+      <span>Le site est uniquement une plateforme de mise en relation. Les transactions sont effectuées sous la responsabilité des acheteurs et des vendeurs.</span>
+    </div>`;
+  },
+
+  /* ---------- ACCUEIL ---------- */
+  renderHome(){
+    const validAds = this.state.ads.filter(a=>a.status==='Validee');
+    const premium = validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
+    const recent = [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
+
+    this.renderPartnerBanners();
+
+    let recentGrid = '';
+    recent.forEach((ad,i)=>{
+      recentGrid += this.adCardHTML(ad);
+      if(i===7) recentGrid += this.inlineBannerHTML();
+    });
+
+    document.getElementById('app').innerHTML = `
+      ${premium.length ? `
+      <div class="section-title"><h2>⭐ Annonces Premium</h2><a onclick="App.go('listings')">Voir tout</a></div>
+      <div class="listing-grid">${premium.map(a=>this.adCardHTML(a)).join('')}</div>` : ''}
+
+      <div class="section-title"><h2>Annonces récentes</h2><a onclick="App.go('listings')">Voir tout</a></div>
+      <div class="listing-grid">${recentGrid}</div>
+
+      ${this.videoBannerHTML()}
+    `;
+    this.refreshFavCount();
+  },
+
+  /* ---------- LISTE / RECHERCHE / FILTRES ---------- */
+  getFilteredAds(){
+    const f = this.state.filters;
+    let list = this.state.ads.filter(a=>a.status==='Validee');
+    if(f.category) list = list.filter(a=>a.category===f.category);
+    if(f.subcategory) list = list.filter(a=>a.subcategory===f.subcategory);
+    if(f.region) list = list.filter(a=>a.region===f.region);
+    if(f.ville) list = list.filter(a=>a.ville===f.ville);
+    if(f.quartier) list = list.filter(a=>a.quartier===f.quartier);
+    if(f.minPrice) list = list.filter(a=>a.price>=Number(f.minPrice));
+    if(f.maxPrice) list = list.filter(a=>a.price<=Number(f.maxPrice));
+    if(f.gratuitOnly) list = list.filter(a=>a.gratuit);
+    if(f.query){
+      const q = f.query.toLowerCase();
+      list = list.filter(a=> a.title.toLowerCase().includes(q) || a.description.toLowerCase().includes(q));
+    }
+    if(f.sort==='price_asc') list.sort((a,b)=>a.price-b.price);
+    else if(f.sort==='price_desc') list.sort((a,b)=>b.price-a.price);
+    else list.sort((a,b)=>b.createdAt-a.createdAt);
+    return list;
+  },
+
+  renderListings(){
+    const f = this.state.filters;
+    const cat = f.category ? this.catById(f.category) : null;
+    const subs = cat ? cat.subs : [];
+    const villes = f.region ? Object.keys(REGIONS[f.region].villes) : [];
+    const quartiers = (f.region && f.ville && REGIONS[f.region].villes[f.ville]) ? REGIONS[f.region].villes[f.ville] : [];
+
+    document.getElementById('app').innerHTML = `
+      <div class="listings-layout">
+        <aside class="filters-panel">
+          <h4>Filtrer les résultats</h4>
+          <div class="filter-group">
+            <label>Catégorie</label>
+            <select id="fCategory" onchange="App.updateFilter('category', this.value); App.updateFilter('subcategory', null); App.go('listings')">
+              <option value="">Toutes catégories</option>
+              ${CATEGORIES.map(c=>`<option value="${c.id}" ${f.category===c.id?'selected':''}>${c.icon} ${c.name}</option>`).join('')}
+            </select>
+          </div>
+          ${subs.length ? `<div class="filter-group">
+            <label>Sous-catégorie</label>
+            <select id="fSub" onchange="App.updateFilter('subcategory', this.value); App.go('listings')">
+              <option value="">Toutes</option>
+              ${subs.map(s=>`<option value="${s.id}" ${f.subcategory===s.id?'selected':''}>${s.name}</option>`).join('')}
+            </select>
+          </div>` : ''}
+          <div class="filter-group">
+            <label>Région</label>
+            <select id="fRegion" onchange="App.updateFilter('region', this.value); App.updateFilter('ville', null); App.updateFilter('quartier', null); App.go('listings')">
+              <option value="">Toutes les régions</option>
+              ${Object.keys(REGIONS).map(r=>`<option value="${r}" ${f.region===r?'selected':''}>${r}</option>`).join('')}
+            </select>
+          </div>
+          ${villes.length ? `<div class="filter-group">
+            <label>Ville</label>
+            <select onchange="App.updateFilter('ville', this.value); App.updateFilter('quartier', null); App.go('listings')">
+              <option value="">Toutes les villes</option>
+              ${villes.map(v=>`<option value="${v}" ${f.ville===v?'selected':''}>${v}</option>`).join('')}
+            </select>
+          </div>` : ''}
+          ${quartiers.length ? `<div class="filter-group">
+            <label>Quartier</label>
+            <select onchange="App.updateFilter('quartier', this.value); App.go('listings')">
+              <option value="">Tous les quartiers</option>
+              ${quartiers.map(q=>`<option value="${q}" ${f.quartier===q?'selected':''}>${q}</option>`).join('')}
+            </select>
+          </div>` : ''}
+          <div class="filter-group">
+            <label>Prix (FCFA)</label>
+            <div class="price-range">
+              <input type="number" placeholder="Min" id="fMin" value="${f.minPrice}">
+              <input type="number" placeholder="Max" id="fMax" value="${f.maxPrice}">
+            </div>
+          </div>
+          <div class="filter-group">
+            <label class="checkbox-row" style="text-transform:none;font-weight:600;">
+              <input type="checkbox" id="fGratuit" ${f.gratuitOnly?'checked':''}> Annonces gratuites uniquement
+            </label>
+          </div>
+          <div class="filter-group">
+            <label>Trier par</label>
+            <select id="fSort" onchange="App.updateFilter('sort', this.value); App.go('listings')">
+              <option value="recent" ${f.sort==='recent'?'selected':''}>Plus récentes</option>
+              <option value="price_asc" ${f.sort==='price_asc'?'selected':''}>Prix croissant</option>
+              <option value="price_desc" ${f.sort==='price_desc'?'selected':''}>Prix décroissant</option>
+            </select>
+          </div>
+          <button class="btn-primary" style="width:100%;margin-bottom:8px;" onclick="App.applyPriceFilters()">Appliquer</button>
+          <button class="btn-secondary" style="width:100%;" onclick="App.resetFilters()">Réinitialiser</button>
+        </aside>
+        <section>
+          <div class="listings-toolbar">
+            <input type="text" placeholder="Rechercher dans les résultats..." value="${this.escapeHtml(f.query)}" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;min-width:220px;"
+              onkeydown="if(event.key==='Enter'){App.updateFilter('query', this.value); App.go('listings');}">
+            <span class="results-count" id="resultsCount"></span>
+          </div>
+          <div class="listing-grid" id="listingsGrid"></div>
+        </section>
+      </div>
+    `;
+    document.getElementById('fGratuit').addEventListener('change', e=>{ this.updateFilter('gratuitOnly', e.target.checked); this.go('listings'); });
+    const results = this.getFilteredAds();
+    document.getElementById('resultsCount').textContent = `${results.length} annonce${results.length>1?'s':''} trouvée${results.length>1?'s':''}`;
+    let grid = '';
+    if(results.length===0){
+      grid = `<div class="empty-state" style="grid-column:1/-1;"><div class="emoji">🔍</div><p>Aucune annonce ne correspond à votre recherche.</p></div>`;
+    } else {
+      results.forEach((ad,i)=>{ grid += this.adCardHTML(ad); if(i===5) grid += this.inlineBannerHTML(); });
+    }
+    document.getElementById('listingsGrid').innerHTML = grid;
+    this.refreshFavCount();
+  },
+  updateFilter(key, val){ this.state.filters[key] = val || null; },
+  applyPriceFilters(){
+    this.state.filters.minPrice = document.getElementById('fMin').value;
+    this.state.filters.maxPrice = document.getElementById('fMax').value;
+    this.go('listings');
+  },
+  resetFilters(){
+    this.state.filters = { category:null, subcategory:null, region:null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:'', gratuitOnly:false };
+    this.go('listings');
+  },
+
+  /* ---------- FICHE ANNONCE ---------- */
+  renderAdDetail(id){
+    const ad = this.state.ads.find(a=>a.id===id);
+    if(!ad){ document.getElementById('app').innerHTML = `<div class="empty-state"><p>Annonce introuvable.</p></div>`; return; }
+    ad.views = (ad.views||0) + 1;
+    const seller = this.userById(ad.sellerId);
+    const sub = this.subById(ad.category, ad.subcategory);
+    const cat = this.catById(ad.category);
+    const fav = this.state.favorites.has(ad.id);
+
+    const attrsRows = sub ? sub.fields.map(f=>{
+      const v = ad.attrs[f.name];
+      if(v===undefined || v==='') return '';
+      return `<tr><td>${f.label}</td><td><b>${v}</b></td></tr>`;
+    }).join('') : '';
+
+    const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('');
+
+    const similar = this.state.ads.filter(a=>a.status==='Validee' && a.category===ad.category && a.id!==ad.id).slice(0,4);
+
+    document.getElementById('app').innerHTML = `
+      <div style="font-size:12.5px;color:var(--text-muted);margin:16px 0 4px;">
+        <a onclick="App.go('home')" style="cursor:pointer;">Accueil</a> ›
+        <a onclick="App.filterAndGo('${ad.category}')" style="cursor:pointer;">${cat?cat.name:''}</a> ›
+        <span>${this.escapeHtml(ad.title)}</span>
+      </div>
+      <div class="detail-layout">
+        <div>
+          <div class="gallery-main" id="galleryMain" onclick="App.openLightbox('${ad.id}', 0)">
+            <img id="galleryMainImg" src="${ad.photos[0]}">
+          </div>
+          <div class="gallery-thumbs">
+            ${ad.photos.map((p,i)=>`<img src="${p}" class="${i===0?'active':''}" onclick="App.setGalleryImg('${ad.id}',${i})">`).join('')}
+          </div>
+          <div class="detail-card" style="margin-top:16px;">
+            <div class="badges" style="position:static;flex-direction:row;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
+            <p class="detail-price">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)}</p>
+            <h1 class="detail-title">${this.escapeHtml(ad.title)}</h1>
+            <div class="detail-meta">
+              <span>📍 ${ad.quartier}, ${ad.ville}, ${ad.region}</span>
+              <span>🕒 ${this.timeAgo(ad.createdAt)}</span>
+              <span>👁️ ${ad.views} vues</span>
+              <span>Réf. ${ad.id}</span>
+            </div>
+            <div class="share-row">
+              <span class="share-label">Partager :</span>
+              <button class="share-btn wa" onclick="App.shareVia('wa','${ad.id}')">${this.ICONS.wa} WhatsApp</button>
+              <button class="share-btn fb" onclick="App.shareVia('fb','${ad.id}')">${this.ICONS.fb} Facebook</button>
+              <button class="share-btn x" onclick="App.shareVia('x','${ad.id}')">${this.ICONS.x} X</button>
+              <button class="share-btn copy" onclick="App.copyAdLink('${ad.id}')">${this.ICONS.link} Copier le lien</button>
+            </div>
+            ${attrsRows ? `<table class="attr-table"><tbody>${attrsRows}</tbody></table>` : ''}
+            <div class="desc-block">${this.escapeHtml(ad.description)}</div>
+            ${this.adWarningHTML()}
+          </div>
+        </div>
+        <div>
+          <div class="seller-card">
+            <div class="seller-head">
+              <div class="avatar">${seller?seller.name.split(' ').map(n=>n[0]).slice(0,2).join(''):'?'}</div>
+              <div>
+                <div class="seller-name">${seller?seller.name:'Utilisateur'} ${seller&&seller.type==='pro'?'<span class="badge pro" style="position:static;display:inline-block;">Pro</span>':''}</div>
+                <div class="seller-type">${seller&&seller.type==='pro'?'Boutique professionnelle':'Vendeur particulier'} · membre Airbubess</div>
+              </div>
+            </div>
+            ${this.adWarningHTML(true)}
+            <div class="action-row">
+              <button class="phone-reveal" id="phoneBtn" onclick="App.revealPhone('${ad.id}')">📞 Afficher le numéro</button>
+              <button class="chat-btn" onclick="App.startChatWithAd('${ad.id}')">💬 Contacter par message</button>
+              <button class="btn-secondary" onclick="App.toggleFavorite('${ad.id}', true)">${fav?'♥ Retirer des favoris':'♡ Ajouter aux favoris'}</button>
+              <button class="btn-secondary" onclick="App.shareAd('${ad.id}')">↗ Partager cette annonce</button>
+              <button class="btn-secondary" onclick="App.go('vitrine','${seller.id}')">🏬 Voir la vitrine du vendeur</button>
+            </div>
+            <button class="report-link" onclick="App.openReportModal('${ad.id}')">🚩 Signaler cette annonce</button>
+          </div>
+          ${seller && seller.type==='pro' ? `<div class="seller-card"><h4 style="margin:0 0 6px;font-size:13.5px;">À propos de la boutique</h4><p style="font-size:12.5px;color:var(--text-muted);margin:0;">${seller.shopDesc||''}</p></div>` : ''}
+          ${this.creditEligible(ad) ? this.creditSimHTML(ad) : ''}
+        </div>
+      </div>
+      ${similar.length ? `<div class="section-title"><h2>Annonces similaires</h2></div><div class="listing-grid">${similar.map(a=>this.adCardHTML(a)).join('')}</div>` : ''}
+    `;
+    this.refreshFavCount();
+    if(this.creditEligible(ad)) this.creditSimUpdate();
+  },
+  setGalleryImg(adId, idx){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    document.getElementById('galleryMainImg').src = ad.photos[idx];
+    document.querySelectorAll('.gallery-thumbs img').forEach((img,i)=>img.classList.toggle('active', i===idx));
+    document.getElementById('galleryMain').setAttribute('onclick', `App.openLightbox('${adId}', ${idx})`);
+  },
+  openLightbox(adId, idx){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    this.openModal(`<button class="modal-close" onclick="App.closeModal()">✕</button>
+      <div style="text-align:center;"><img class="lightbox-img" src="${ad.photos[idx]}"></div>`);
+  },
+  revealPhone(adId){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    const seller = this.userById(ad.sellerId);
+    const btn = document.getElementById('phoneBtn');
+    btn.outerHTML = `<a class="phone-reveal" style="display:block;text-align:center;text-decoration:none;" href="tel:+221${seller.phone.replace(/\s/g,'')}">📞 Appeler ${seller.phone}</a>`;
+    this.toast(`Numéro affiché : +221 ${seller.phone}`);
+  },
+
+  /* ---------- FAVORIS ---------- */
+  toggleFavorite(adId, rerenderDetail){
+    if(this.state.favorites.has(adId)){ this.state.favorites.delete(adId); this.toast('Annonce retirée des favoris'); }
+    else { this.state.favorites.add(adId); this.toast('Annonce ajoutée aux favoris ♥'); }
+    this.refreshFavCount();
+    const hash = location.hash.replace('#','');
+    if(hash.startsWith('favoris')) this.renderFavoris();
+    else if(rerenderDetail) this.renderAdDetail(adId);
+    else if(hash.startsWith('home')) this.renderHome();
+    else if(hash.startsWith('listings')) this.renderListings();
+  },
+  refreshFavCount(){
+    const n = this.state.favorites.size;
+    const el = document.getElementById('favCount');
+    el.textContent = n; el.classList.toggle('hidden', n===0);
+  },
+  renderFavoris(){
+    const ads = [...this.state.favorites].map(id=>this.state.ads.find(a=>a.id===id)).filter(Boolean);
+    document.getElementById('app').innerHTML = `
+      <div class="section-title"><h2>Mes favoris</h2></div>
+      ${ads.length ? `<div class="listing-grid">${ads.map(a=>this.adCardHTML(a)).join('')}</div>`
+        : `<div class="empty-state"><div class="emoji">♡</div><p>Vous n'avez pas encore d'annonces favorites.</p></div>`}
+    `;
+    this.refreshFavCount();
+  },
+
+  /* ---------- PARTAGE D'ANNONCES ---------- */
+  ICONS: {
+    wa: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>',
+    fb: '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M18.9 2H22l-7.6 8.68L23 22h-6.9l-5.4-6.62L4.4 22H1.3l8.1-9.26L1 2h7.1l4.9 6.05L18.9 2Zm-1.2 18h1.7L7.4 3.9H5.6L17.7 20Z"/></svg>',
+    link: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+    share: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
+  },
+  adShareUrl(adId){ return location.origin + location.pathname + '#ad:' + adId; },
+  adShareText(ad){ return `${ad.title} — ${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} | Airbubess`; },
+  shareLinks(adId){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return null;
+    const url = this.adShareUrl(adId);
+    const text = this.adShareText(ad);
+    return {
+      url,
+      wa: 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url),
+      fb: 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url),
+      x: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(url)
+    };
+  },
+  shareAd(adId){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
+    if(navigator.share){
+      navigator.share({ title:'Airbubess', text:this.adShareText(ad), url:this.adShareUrl(adId) })
+        .then(()=>this.toast('Annonce partagée. Merci !'))
+        .catch(err=>{ if(err && err.name!=='AbortError') this.openShareModal(adId); });
+      return;
+    }
+    this.openShareModal(adId);
+  },
+  openShareModal(adId){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
+    const links = this.shareLinks(adId);
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Partager cette annonce</h3>
+      <p class="sub">${this.escapeHtml(ad.title)}</p>
+      <div class="share-grid">
+        <a class="share-opt wa" href="${links.wa}" target="_blank" rel="noopener">${this.ICONS.wa} WhatsApp</a>
+        <a class="share-opt fb" href="${links.fb}" target="_blank" rel="noopener">${this.ICONS.fb} Facebook</a>
+        <a class="share-opt x" href="${links.x}" target="_blank" rel="noopener">${this.ICONS.x} X (Twitter)</a>
+        <button class="share-opt copy" onclick="App.copyAdLink('${adId}')">${this.ICONS.link} Copier le lien</button>
+      </div>
+      <div class="share-link-box" onclick="App.copyAdLink('${adId}')" title="Cliquer pour copier">${links.url}</div>
+    `);
+  },
+  shareVia(net, adId){
+    const links = this.shareLinks(adId);
+    if(links && links[net]) window.open(links[net], '_blank', 'noopener');
+  },
+  copyAdLink(adId){
+    const links = this.shareLinks(adId);
+    if(!links) return;
+    const url = links.url;
+    const ok = ()=>this.toast('Lien copié dans le presse-papiers ✅');
+    const fallback = ()=>{
+      try{
+        const ta = document.createElement('textarea');
+        ta.value = url; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        const success = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if(success) ok(); else this.toast('Copie impossible — sélectionnez le lien affiché.');
+      }catch(e){ this.toast('Copie impossible — sélectionnez le lien affiché.'); }
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(ok).catch(fallback);
+    } else { fallback(); }
+  },
+
+  /* ---------- ESPACE ANNONCEUR / VITRINE PUBLIQUE ---------- */
+  vitrineUrl(userId){ return location.origin + location.pathname + '#vitrine:' + userId; },
+  vitrineText(user){ return `Découvrez la vitrine de ${user.name} sur Airbubess — toutes ses annonces en un clic !`; },
+  vitrineLinks(userId){
+    const user = this.userById(userId);
+    if(!user) return null;
+    const url = this.vitrineUrl(userId);
+    const text = this.vitrineText(user);
+    return {
+      url,
+      wa: 'https://wa.me/?text=' + encodeURIComponent(text + ' ' + url),
+      fb: 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url),
+      x: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) + '&url=' + encodeURIComponent(url)
+    };
+  },
+  trackVitrineShare(userId){
+    const s = this.state.vitrineShares;
+    s[userId] = (s[userId]||0) + 1;
+  },
+  shareVitrine(userId){
+    const user = this.userById(userId);
+    if(!user) return;
+    this.trackVitrineShare(userId);
+    if(navigator.share){
+      navigator.share({ title:'Airbubess', text:this.vitrineText(user), url:this.vitrineUrl(userId) })
+        .then(()=>this.toast('Vitrine partagée. Merci !'))
+        .catch(err=>{ if(err && err.name!=='AbortError') this.openVitrineShareModal(userId); });
+      return;
+    }
+    this.openVitrineShareModal(userId);
+  },
+  openVitrineShareModal(userId){
+    const user = this.userById(userId);
+    if(!user) return;
+    const links = this.vitrineLinks(userId);
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Partager ma vitrine</h3>
+      <p class="sub">Diffusez votre lien partout pour attirer plus de clients.</p>
+      <div class="share-grid">
+        <a class="share-opt wa" href="${links.wa}" target="_blank" rel="noopener">${this.ICONS.wa} WhatsApp</a>
+        <a class="share-opt fb" href="${links.fb}" target="_blank" rel="noopener">${this.ICONS.fb} Facebook</a>
+        <a class="share-opt x" href="${links.x}" target="_blank" rel="noopener">${this.ICONS.x} X (Twitter)</a>
+        <button class="share-opt copy" onclick="App.copyVitrineLink('${userId}')">${this.ICONS.link} Copier le lien</button>
+      </div>
+      <div class="share-link-box" onclick="App.copyVitrineLink('${userId}')" title="Cliquer pour copier">${links.url}</div>
+    `);
+  },
+  copyVitrineLink(userId){
+    const links = this.vitrineLinks(userId);
+    if(!links) return;
+    const url = links.url;
+    const ok = ()=>this.toast('Lien de vitrine copié dans le presse-papiers ✅');
+    const fallback = ()=>{
+      try{
+        const ta = document.createElement('textarea');
+        ta.value = url; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0;';
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        const success = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if(success) ok(); else this.toast('Copie impossible — sélectionnez le lien affiché.');
+      }catch(e){ this.toast('Copie impossible — sélectionnez le lien affiché.'); }
+    };
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(ok).catch(fallback);
+    } else { fallback(); }
+  },
+  /* Les 5 articles supplémentaires du Pack Prospection : les annonces les plus vues de la plateforme (hors celles du vendeur) */
+  vitrineBonusAds(userId){
+    return this.state.ads
+      .filter(a=>a.status==='Validee' && a.sellerId!==userId)
+      .sort((a,b)=>(b.views||0)-(a.views||0))
+      .slice(0,5);
+  },
+  sellerValidAds(userId){
+    return this.state.ads.filter(a=>a.sellerId===userId && a.status==='Validee');
+  },
+  openVitrineSpace(){
+    this.requireAuth(()=>this.go('account','annonceur'));
+  },
+  toggleVitrinePack(on){
+    this.state.vitrinePackOn = on;
+    this.toast(on ? 'Pack +5 activé : 5 articles supplémentaires affichés sur votre vitrine ✅' : 'Pack +5 désactivé : votre vitrine n\'affiche plus que vos annonces.');
+    this.go('account','annonceur');
+  },
+  renderVitrine(userId){
+    const user = this.userById(userId);
+    if(!user){
+      document.getElementById('app').innerHTML = `<div class="empty-state"><div class="emoji">🏬</div><p>Vitrine introuvable. Le lien est peut-être incorrect.</p><button class="btn-primary" onclick="App.go('home')">Retour à l'accueil</button></div>`;
+      return;
+    }
+    const myAds = this.sellerValidAds(userId).sort((a,b)=>b.createdAt-a.createdAt);
+    const totalViews = myAds.reduce((s,a)=>s+(a.views||0),0);
+    const initials = user.name.split(' ').map(n=>n[0]).slice(0,2).join('');
+    const bonus = this.state.vitrinePackOn ? this.vitrineBonusAds(userId) : [];
+    const waPhone = user.phone ? user.phone.replace(/\s/g,'') : '';
+    const waContact = waPhone ? 'https://wa.me/221' + waPhone + '?text=' + encodeURIComponent(`Bonjour ${user.name}, je vous contacte via votre vitrine Airbubess.`) : '';
+
+    document.getElementById('app').innerHTML = `
+      <section class="vitrine-hero">
+        <div class="vitrine-hero-inner">
+          <div class="vitrine-avatar">${initials}</div>
+          <div class="vitrine-id">
+            <div class="vitrine-name">${this.escapeHtml(user.name)} ${user.type==='pro' ? '<span class="vitrine-pro-badge">Boutique Pro</span>' : '<span class="vitrine-pro-badge particulier">Vendeur</span>'}</div>
+            <div class="vitrine-desc">${this.escapeHtml(user.shopDesc || 'Vendeur sur Airbubess — retrouvez toutes mes annonces sur cette vitrine.')}</div>
+            <div class="vitrine-stats">
+              <span>📦 ${myAds.length} annonce${myAds.length>1?'s':''} en ligne</span>
+              <span>👁️ ${new Intl.NumberFormat('fr-FR').format(totalViews)} vues cumulées</span>
+              <span>✔ Vendeur actif</span>
+            </div>
+          </div>
+          <div class="vitrine-actions">
+            ${waContact ? `<a class="vitrine-btn wa" href="${waContact}" target="_blank" rel="noopener">${this.ICONS.wa} WhatsApp</a>` : ''}
+            <button class="vitrine-btn ghost" onclick="App.shareVitrine('${user.id}')">↗ Partager cette vitrine</button>
+          </div>
+        </div>
+      </section>
+      <div class="section-title"><h2>Annonces de ${this.escapeHtml(user.name)}</h2></div>
+      ${myAds.length ? `<div class="listing-grid">${myAds.map(a=>this.adCardHTML(a)).join('')}</div>`
+        : `<div class="empty-state"><div class="emoji">📦</div><p>Aucune annonce en ligne pour le moment.</p></div>`}
+      ${bonus.length ? `
+        <div class="bonus-band">
+          <div class="bonus-band-head">
+            <span class="bonus-flag">🚀 Pack Prospection +5</span>
+            <h2>5 articles supplémentaires pour aller plus loin</h2>
+            <p>Une sélection Airbubess offerte à ce vendeur pour enrichir sa vitrine et maximiser sa prospection.</p>
+          </div>
+          <div class="listing-grid">${bonus.map(a=>this.adCardHTML(a)).join('')}</div>
+        </div>` : ''}
+      <div class="vitrine-footer-note">✔ Vitrine officielle Airbubess partagée par le vendeur · <a onclick="App.go('home')" style="cursor:pointer;text-decoration:underline;">Publiez vos annonces sur Airbubess</a></div>
+    `;
+    this.refreshFavCount();
+  },
+
+  /* ---------- SIGNALEMENT ---------- */
+  openReportModal(adId){
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Signaler cette annonce</h3>
+      <p class="sub">Aidez-nous à garder Airbubess sûr pour tous.</p>
+      <div class="report-reasons">
+        <label><input type="radio" name="reportReason" value="Arnaque suspectée" checked> Arnaque suspectée</label>
+        <label><input type="radio" name="reportReason" value="Contenu inapproprié"> Contenu inapproprié</label>
+        <label><input type="radio" name="reportReason" value="Annonce en double"> Annonce en double</label>
+        <label><input type="radio" name="reportReason" value="Prix suspect"> Prix anormalement suspect</label>
+        <label><input type="radio" name="reportReason" value="Autre"> Autre</label>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
+        <textarea id="reportMsg" placeholder="Précisez le problème (optionnel)"></textarea>
+      </div>
+      <button class="btn-primary" style="width:100%;" onclick="App.submitReport('${adId}')">Envoyer le signalement</button>
+    `);
+  },
+  submitReport(adId){
+    const reason = document.querySelector('input[name="reportReason"]:checked').value;
+    const message = document.getElementById('reportMsg').value;
+    this.state.reports.push({ id:this.uid('rep'), adId, reason, message, reporterName: this.state.currentUser?this.state.currentUser.name:'Utilisateur anonyme', createdAt:Date.now(), resolved:false });
+    this.closeModal();
+    this.toast("Signalement envoyé, merci ! Notre équipe va l'examiner. 🙏");
+  },
+
+  /* ---------- AUTHENTIFICATION / OTP SIMULÉ ---------- */
+  onAccountClick(){
+    if(this.state.currentUser) this.go('account');
+    else this.openLoginModal();
+  },
+  requireAuth(onSuccess){
+    if(this.state.currentUser){ onSuccess(); return; }
+    this.openLoginModal(onSuccess);
+  },
+  openLoginModal(onSuccess){
+    this.state.otp = { method:'phone', contact:'', code:'', onSuccess: onSuccess||null };
+    this.renderLoginModal();
+  },
+  renderLoginModal(){
+    const m = this.state.otp.method;
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Se connecter / S'inscrire</h3>
+      <p class="sub">Choisissez comment recevoir votre code de vérification (simulé).</p>
+      <div class="auth-method-tabs">
+        <button class="auth-tab ${m==='phone'?'active':''}" onclick="App.setAuthMethod('phone')">📱 Téléphone</button>
+        <button class="auth-tab ${m==='email'?'active':''}" onclick="App.setAuthMethod('email')">✉️ Email</button>
+      </div>
+      ${m==='phone' ? `
+      <div class="form-row">
+        <label>Numéro de téléphone</label>
+        <input type="tel" id="otpContact" placeholder="77 123 45 67" value="">
+        <div class="hint" style="margin-top:6px;">Astuce démo : essayez 77 123 45 67 (Moussa Diop) ou tout autre numéro.</div>
+      </div>` : `
+      <div class="form-row">
+        <label>Adresse email</label>
+        <input type="email" id="otpContact" placeholder="vous@exemple.com" value="">
+        <div class="hint" style="margin-top:6px;">Astuce démo : essayez moussa.diop@example.sn ou toute autre adresse email.</div>
+      </div>`}
+      <button class="btn-primary" style="width:100%;" onclick="App.sendOtp()">Envoyer le code</button>
+    `);
+  },
+  setAuthMethod(method){
+    this.state.otp.method = method;
+    this.renderLoginModal();
+  },
+  sendOtp(){
+    const contact = document.getElementById('otpContact').value.trim();
+    const method = this.state.otp.method;
+    if(!contact){ this.toast(method==='email' ? 'Veuillez entrer une adresse email.' : 'Veuillez entrer un numéro de téléphone.'); return; }
+    if(method==='email'){
+      if(!isValidEmailFormat(contact)){ this.toast('❌ Adresse email invalide. Format attendu : nom@domaine.com'); return; }
+      if(isDisposableEmail(contact)){ this.toast('❌ Les adresses email temporaires/jetables ne sont pas acceptées. Merci d\'utiliser une adresse réelle.'); return; }
+    } else {
+      if(!isValidSenegalPhone(contact)){ this.toast('❌ Numéro invalide. Utilisez un numéro sénégalais valide (ex : 77 123 45 67).'); return; }
+    }
+    const code = String(Math.floor(1000 + Math.random()*9000));
+    this.state.otp.contact = contact;
+    this.state.otp.code = code;
+    const channelLabel = method==='email' ? `par email à ${this.escapeHtml(contact)}` : `par SMS au ${this.escapeHtml(contact)}`;
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Vérification ${method==='email' ? "de l'adresse email" : 'du numéro'}</h3>
+      <p class="sub">Un code à 4 chiffres a été "envoyé" ${channelLabel}.</p>
+      <div class="otp-info-box">Code de démonstration (simule ${method==='email' ? "l'email" : 'le SMS'}) : <b>${code}</b></div>
+      <div class="otp-boxes">
+        <input maxlength="1" class="otpDigit" oninput="App.otpAutoAdvance(this)">
+        <input maxlength="1" class="otpDigit" oninput="App.otpAutoAdvance(this)">
+        <input maxlength="1" class="otpDigit" oninput="App.otpAutoAdvance(this)">
+        <input maxlength="1" class="otpDigit" oninput="App.otpAutoAdvance(this)">
+      </div>
+      <button class="btn-primary" style="width:100%;" onclick="App.verifyOtp()">Vérifier le code</button>
+      <p class="sub" style="text-align:center;margin-top:12px;cursor:pointer;text-decoration:underline;" onclick="App.sendOtp()">Renvoyer le code</p>
+    `);
+    document.querySelector('.otpDigit').focus();
+  },
+  otpAutoAdvance(el){
+    if(el.value.length===1 && el.nextElementSibling && el.nextElementSibling.classList.contains('otpDigit')) el.nextElementSibling.focus();
+  },
+  verifyOtp(){
+    const digits = [...document.querySelectorAll('.otpDigit')].map(i=>i.value).join('');
+    if(digits !== this.state.otp.code){ this.toast('❌ Code incorrect, veuillez réessayer.'); return; }
+    const method = this.state.otp.method;
+    const contact = this.state.otp.contact;
+    let user;
+    if(method==='email'){
+      user = this.state.users.find(u=>u.email && u.email.toLowerCase() === contact.toLowerCase());
+    } else {
+      user = this.state.users.find(u=>u.phone && u.phone.replace(/\s/g,'') === contact.replace(/\s/g,''));
+    }
+    if(!user){
+      user = { id:this.uid('u'), name:'Nouvel utilisateur', phone: method==='phone'?contact:'', email: method==='email'?contact:'', type:'particulier', role:'user', blocked:false };
+      this.state.users.push(user);
+    }
+    if(user.blocked){
+      this.closeModal();
+      this.toast('🚫 Ce compte a été bloqué par l\'administration.');
+      return;
+    }
+    this.state.currentUser = user;
+    document.getElementById('accountLabel').textContent = user.name.split(' ')[0];
+    this.closeModal();
+    this.toast(`✅ Connecté avec succès. Bienvenue ${user.name} !`);
+    // 🔔 Active les notifications push + synchronisation immédiate des alertes
+    this._notifSeen = new Set();
+    this.askPushPermission();
+    this.pollNotifs();
+    this.connectNotifStream();
+    if(this.state.otp.onSuccess) this.state.otp.onSuccess();
+  },
+  logout(){
+    this.state.currentUser = null;
+    this.state.notifs = [];
+    this._notifSeen = new Set();
+    this.disconnectNotifStream();
+    this.updateNotifBadge();
+    document.getElementById('accountLabel').textContent = 'Se connecter';
+    this.toast('Vous êtes déconnecté.');
+    this.go('home');
+  },
+
+  /* ---------- DÉPÔT D'ANNONCE (formulaire dynamique) ---------- */
+  renderPostForm(){
+    if(!this.state.postDraft){
+      this.state.postDraft = { step:1, title:'', description:'', price:'', gratuit:false, category:null, subcategory:null,
+        region:null, ville:null, quartier:null, photos:[], attrs:{}, sellerType: this.state.currentUser?this.state.currentUser.type:'particulier', shopName:'' };
+    }
+    const d = this.state.postDraft;
+    const totalSteps = 5;
+    let stepHtml = '';
+
+    if(d.step===1){
+      stepHtml = `
+        <h3>1. Choisissez une catégorie</h3>
+        <p class="sub">Sélectionnez la catégorie qui correspond le mieux à votre annonce.</p>
+        <div class="cat-pick-grid">
+          ${CATEGORIES.map(c=>`<div class="cat-pick ${d.category===c.id?'selected':''}" onclick="App.pickCategory('${c.id}')">
+            <div style="font-size:22px;">${c.icon}</div>${c.name}</div>`).join('')}
+        </div>
+        ${d.category ? `<h4 style="margin-top:22px;">Sous-catégorie</h4>
+          <div class="sub-pick-grid">
+            ${this.catById(d.category).subs.map(s=>`<div class="sub-pick ${d.subcategory===s.id?'selected':''}" onclick="App.pickSubcategory('${s.id}')">${s.name}</div>`).join('')}
+          </div>` : ''}
+      `;
+    } else if(d.step===2){
+      stepHtml = `
+        <h3>2. Détails de l'annonce</h3>
+        <div class="form-row">
+          <label>Titre de l'annonce</label>
+          <input type="text" id="fldTitle" value="${this.escapeHtml(d.title)}" placeholder="Ex : Toyota RAV4 2018 full options">
+        </div>
+        <div class="form-row">
+          <label>Description</label>
+          <textarea id="fldDesc" placeholder="Décrivez votre article ou service en détail...">${this.escapeHtml(d.description)}</textarea>
+        </div>
+        <div class="form-row">
+          <label class="checkbox-row"><input type="checkbox" id="fldGratuit" ${d.gratuit?'checked':''} onchange="App.toggleGratuit(this.checked)"> Cette annonce est gratuite / à donner</label>
+        </div>
+        <div class="form-row" id="priceRow" style="${d.gratuit?'display:none;':''}">
+          <label>Prix (FCFA)</label>
+          <input type="number" id="fldPrice" value="${d.price}" placeholder="Ex : 250000">
+        </div>
+        ${this.renderDynamicFieldsHtml(d)}
+      `;
+    } else if(d.step===3){
+      const villes = d.region ? Object.keys(REGIONS[d.region].villes) : [];
+      const quartiers = (d.region && d.ville) ? REGIONS[d.region].villes[d.ville] : [];
+      stepHtml = `
+        <h3>3. Localisation</h3>
+        <div class="three-col">
+          <div class="form-row">
+            <label>Région</label>
+            <select id="fldRegion" onchange="App.setDraftLocation('region', this.value)">
+              <option value="">Choisir...</option>
+              ${Object.keys(REGIONS).map(r=>`<option value="${r}" ${d.region===r?'selected':''}>${r}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Ville</label>
+            <select id="fldVille" onchange="App.setDraftLocation('ville', this.value)" ${!villes.length?'disabled':''}>
+              <option value="">Choisir...</option>
+              ${villes.map(v=>`<option value="${v}" ${d.ville===v?'selected':''}>${v}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label>Quartier</label>
+            <select id="fldQuartier" onchange="App.setDraftLocation('quartier', this.value)" ${!quartiers.length?'disabled':''}>
+              <option value="">Choisir...</option>
+              ${quartiers.map(q=>`<option value="${q}" ${d.quartier===q?'selected':''}>${q}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      `;
+    } else if(d.step===4){
+      stepHtml = `
+        <h3>4. Photos</h3>
+        <p class="sub">Ajoutez jusqu'à 8 photos. La première photo sera la photo de couverture.</p>
+        <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+          📷 Cliquez ou glissez-déposez vos photos ici
+          <input type="file" id="fileInput" accept="image/*" multiple style="display:none;" onchange="App.handleFiles(this.files)">
+        </div>
+        <div class="photo-grid" id="photoGrid">
+          ${d.photos.map((p,i)=>`<div class="photo-thumb">
+              <img src="${p}">
+              ${i===0?'<span class="cover-tag">Couverture</span>':''}
+              <button onclick="App.removePhoto(${i})">✕</button>
+            </div>`).join('')}
+        </div>
+      `;
+    } else if(d.step===5){
+      const cat = this.catById(d.category), sub = this.subById(d.category, d.subcategory);
+      stepHtml = `
+        <h3>5. Type de compte & récapitulatif</h3>
+        <div class="radio-cards">
+          <label><input type="radio" name="sellerType" value="particulier" ${d.sellerType==='particulier'?'checked':''} onchange="App.setSellerType('particulier')"><span>👤 Compte particulier</span></label>
+          <label><input type="radio" name="sellerType" value="pro" ${d.sellerType==='pro'?'checked':''} onchange="App.setSellerType('pro')"><span>🏪 Boutique Pro</span></label>
+        </div>
+        ${d.sellerType==='pro' ? `<div class="form-row" style="margin-top:14px;">
+          <label>Nom de la boutique</label>
+          <input type="text" id="fldShopName" value="${this.escapeHtml(d.shopName)}" placeholder="Ex : Sénégal Auto Plus">
+        </div>` : ''}
+        <div class="detail-card" style="margin-top:18px;background:var(--bg);">
+          <p style="margin:0 0 6px;"><b>${this.escapeHtml(d.title)||'(Titre non renseigné)'}</b></p>
+          <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">${cat?cat.name:''} ${sub?'› '+sub.name:''}</p>
+          <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${d.quartier||''} ${d.ville||''} ${d.region||''}</p>
+          <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}</p>
+        </div>
+        <p class="hint" style="margin-top:14px;">En publiant, votre annonce sera soumise à notre équipe de modération et apparaîtra avec le statut "En attente" jusqu'à validation.</p>
+        <div style="margin-top:12px;">${this.adWarningHTML()}</div>
+      `;
+    }
+
+    document.getElementById('app').innerHTML = `
+      <div class="form-shell">
+        <div class="steps-bar">${Array.from({length:totalSteps}).map((_,i)=>`<div class="${i<d.step?'done':''}"></div>`).join('')}</div>
+        ${stepHtml}
+        <div class="form-actions">
+          ${d.step>1 ? `<button class="btn-secondary" onclick="App.postStep(-1)">← Précédent</button>` : `<span></span>`}
+          ${d.step<totalSteps ? `<button class="btn-primary" onclick="App.postStep(1)">Suivant →</button>` : `<button class="btn-primary" onclick="App.submitAd()">Publier l'annonce ✅</button>`}
+        </div>
+      </div>
+    `;
+    if(d.step===4){
+      const zone = document.getElementById('dropZone');
+      zone.addEventListener('dragover', e=>{ e.preventDefault(); zone.classList.add('dragover'); });
+      zone.addEventListener('dragleave', ()=> zone.classList.remove('dragover'));
+      zone.addEventListener('drop', e=>{ e.preventDefault(); zone.classList.remove('dragover'); this.handleFiles(e.dataTransfer.files); });
+    }
+  },
+  renderDynamicFieldsHtml(d){
+    const sub = this.subById(d.category, d.subcategory);
+    if(!sub) return '';
+    return `<h4 style="margin-top:18px;">Caractéristiques — ${sub.name}</h4><div class="two-col">` +
+      sub.fields.map(f=>{
+        const val = d.attrs[f.name] || '';
+        if(f.type==='select'){
+          return `<div class="form-row"><label>${f.label}</label>
+            <select onchange="App.setAttr('${f.name}', this.value)">
+              <option value="">Choisir...</option>
+              ${f.options.map(o=>`<option value="${o}" ${val===o?'selected':''}>${o}</option>`).join('')}
+            </select></div>`;
+        }
+        return `<div class="form-row"><label>${f.label}</label>
+          <input type="${f.type}" value="${this.escapeHtml(String(val))}" onchange="App.setAttr('${f.name}', this.value)"></div>`;
+      }).join('') + `</div>`;
+  },
+  pickCategory(id){ const d=this.state.postDraft; d.category=id; d.subcategory=null; d.attrs={}; this.renderPostForm(); },
+  pickSubcategory(id){ this.state.postDraft.subcategory=id; this.state.postDraft.attrs={}; this.renderPostForm(); },
+  setAttr(name,val){ this.state.postDraft.attrs[name]=val; },
+  toggleGratuit(checked){ this.state.postDraft.gratuit = checked; document.getElementById('priceRow').style.display = checked ? 'none':'block'; },
+  setDraftLocation(level, val){
+    const d = this.state.postDraft;
+    if(level==='region'){ d.region=val; d.ville=null; d.quartier=null; }
+    if(level==='ville'){ d.ville=val; d.quartier=null; }
+    if(level==='quartier'){ d.quartier=val; }
+    this.renderPostForm();
+  },
+  handleFiles(files){
+    const d = this.state.postDraft;
+    [...files].slice(0, 8-d.photos.length).forEach(file=>{
+      const reader = new FileReader();
+      reader.onload = e=>{ d.photos.push(e.target.result); this.renderPostForm(); };
+      reader.readAsDataURL(file);
+    });
+  },
+  removePhoto(i){ this.state.postDraft.photos.splice(i,1); this.renderPostForm(); },
+  setSellerType(t){ this.state.postDraft.sellerType = t; this.renderPostForm(); },
+
+  postStep(dir){
+    const d = this.state.postDraft;
+    if(dir===1){
+      if(d.step===1 && (!d.category || !d.subcategory)){ this.toast('Veuillez choisir une catégorie et une sous-catégorie.'); return; }
+      if(d.step===2){
+        d.title = document.getElementById('fldTitle').value.trim();
+        d.description = document.getElementById('fldDesc').value.trim();
+        d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
+        if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
+        if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
+      }
+      if(d.step===3 && (!d.region || !d.ville || !d.quartier)){ this.toast('Merci de sélectionner région, ville et quartier.'); return; }
+      if(d.step===4 && d.photos.length===0){ this.toast('Ajoutez au moins une photo pour continuer.'); return; }
+    }
+    d.step = Math.min(5, Math.max(1, d.step+dir));
+    this.renderPostForm();
+  },
+  submitAd(){
+    const d = this.state.postDraft;
+    if(d.sellerType==='pro'){ d.shopName = (document.getElementById('fldShopName')||{}).value || d.shopName; }
+    const publish = ()=>{
+      const user = this.state.currentUser;
+      if(d.sellerType==='pro' && user.type!=='pro'){ user.type='pro'; user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`; if(d.shopName) user.name = d.shopName; }
+      const newAd = {
+        id: this.uid('ad'), title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
+        category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
+        photos: d.photos.length ? d.photos : [ph('Airbubess','200')], sellerId:user.id, status:'En_attente',
+        badges: user.type==='pro' ? ['pro'] : [], createdAt: Date.now(), views:0, attrs: d.attrs
+      };
+      this.state.ads.unshift(newAd);
+      this.state.postDraft = null;
+      this.toast('🎉 Votre annonce a été publiée et est en attente de modération.');
+      this.go('account','annonces');
+    };
+    this.requireAuth(publish);
+  },
+
+  /* ---------- MON COMPTE ---------- */
+  renderAccount(tab){
+    if(!this.state.currentUser){ this.openLoginModal(()=>this.go('account', tab)); document.getElementById('app').innerHTML = `<div class="empty-state"><p>Veuillez vous connecter pour accéder à votre compte.</p></div>`; return; }
+    const user = this.state.currentUser;
+    const myAds = this.state.ads.filter(a=>a.sellerId===user.id).sort((a,b)=>b.createdAt-a.createdAt);
+
+    let body = '';
+    if(tab==='annonces'){
+      body = myAds.length ? myAds.map(ad=>`
+        <div class="my-ad-row">
+          <img src="${ad.photos[0]}">
+          <div class="info">
+            <h4>${this.escapeHtml(ad.title)}</h4>
+            <div class="meta">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · ${this.timeAgo(ad.createdAt)} · 👁️ ${ad.views} vues</div>
+            <span class="status-pill ${ad.status}">${this.statusLabel(ad.status)}</span>
+            ${ad.badges.map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin-left:4px;">${b}</span>`).join('')}
+            ${ad.status==='Refusee' && ad.refusalReason ? `<div class="hint" style="color:var(--urgent);margin-top:4px;">${this.escapeHtml(ad.refusalReason)}</div>`:''}
+          </div>
+          <div class="my-ad-actions">
+            <button onclick="App.go('ad','${ad.id}')">👁️ Voir</button>
+            <button onclick="App.shareAd('${ad.id}')">↗ Partager</button>
+            <button onclick="App.openBoostModal('${ad.id}')">🚀 Booster</button>
+            <button class="btn-outline-danger" onclick="App.deleteAd('${ad.id}')">🗑️ Supprimer</button>
+          </div>
+        </div>`).join('') : `<div class="empty-state"><div class="emoji">📦</div><p>Vous n'avez pas encore publié d'annonce.</p></div>`;
+    } else if(tab==='parametres'){
+      body = `
+        <div class="detail-card">
+          <div class="form-row"><label>Nom</label><input type="text" value="${this.escapeHtml(user.name)}" id="setName"></div>
+          <div class="form-row"><label>Téléphone</label><input type="text" value="${this.escapeHtml(user.phone)}" disabled></div>
+          <div class="form-row"><label>Type de compte</label>
+            <div class="radio-cards">
+              <label><input type="radio" name="accType" ${user.type==='particulier'?'checked':''} onchange="App.setAccountType('particulier')"><span>👤 Particulier</span></label>
+              <label><input type="radio" name="accType" ${user.type==='pro'?'checked':''} onchange="App.setAccountType('pro')"><span>🏪 Boutique Pro</span></label>
+            </div>
+          </div>
+          <button class="btn-primary" onclick="App.saveSettings()">Enregistrer</button>
+          <button class="btn-secondary" style="margin-left:8px;" onclick="App.logout()">Se déconnecter</button>
+        </div>`;
+    } else if(tab==='annonceur'){
+      const vUrl = this.vitrineUrl(user.id);
+      const vLinks = this.vitrineLinks(user.id);
+      const bonus = this.vitrineBonusAds(user.id);
+      const shares = this.state.vitrineShares[user.id]||0;
+      const totalViews = myAds.reduce((s,a)=>s+(a.views||0),0);
+      body = `
+        <div class="sa-welcome">
+          <h3>Bienvenue dans votre espace annonceur, ${this.escapeHtml(user.name.split(' ')[0])} 👋</h3>
+          <p>Gérez votre vitrine publique, partagez-la partout et multipliez votre prospection.</p>
+        </div>
+        <div class="sa-stats">
+          <div class="sa-stat"><b>${myAds.length}</b><span>Annonces en ligne</span></div>
+          <div class="sa-stat"><b>${new Intl.NumberFormat('fr-FR').format(totalViews)}</b><span>Vues cumulées</span></div>
+          <div class="sa-stat"><b>${shares}</b><span>Partages vitrine</span></div>
+        </div>
+        <div class="sa-card">
+          <h4>🔗 Votre lien de vitrine publique</h4>
+          <p class="sa-hint">Partagez ce lien sur WhatsApp, Facebook, TikTok… Les visiteurs voient votre vitrine avec vos annonces <b>+ 5 articles supplémentaires</b> — sans même avoir de compte Airbubess.</p>
+          <div class="sa-link-row">
+            <input class="sa-link-input" readonly value="${vUrl}" onclick="this.select()" title="Cliquez pour tout sélectionner">
+            <button class="btn-primary" onclick="App.copyVitrineLink('${user.id}')">📋 Copier</button>
+            <a class="btn-primary sa-wa-btn" href="${vLinks.wa}" target="_blank" rel="noopener">${this.ICONS.wa} WhatsApp</a>
+            <button class="btn-secondary" onclick="App.shareVitrine('${user.id}')">↗ Partager</button>
+          </div>
+          <div class="sa-actions">
+            <button class="btn-secondary" onclick="App.go('vitrine','${user.id}')">👁️ Voir ma vitrine</button>
+          </div>
+        </div>
+        <div class="sa-card">
+          <div class="sa-pack-head">
+            <h4>🚀 Pack Prospection +5</h4>
+            <label class="sa-switch"><input type="checkbox" ${this.state.vitrinePackOn?'checked':''} onchange="App.toggleVitrinePack(this.checked)"><span class="sa-slider"></span></label>
+          </div>
+          <p class="sa-hint">${this.state.vitrinePackOn
+            ? 'Activé : votre vitrine affiche automatiquement <b>5 articles supplémentaires</b> (sélection Airbubess) en plus de vos annonces — plus de contenu, plus de visibilité, plus de contacts.'
+            : 'Désactivé : votre vitrine affiche uniquement vos propres annonces. Réactivez le pack pour gagner en visibilité.'}</p>
+          <div class="sa-bonus-preview">
+            ${bonus.map(a=>`<div class="sa-bonus-thumb" title="${this.escapeHtml(a.title)}"><img src="${a.photos[0]}" alt=""><span>👁️ ${a.views||0}</span></div>`).join('')}
+          </div>
+          <p class="sa-note">La sélection évolue automatiquement avec les articles les plus vus de la plateforme.</p>
+        </div>
+        <div class="sa-card">
+          <h4>🎁 Aperçu de votre vitrine</h4>
+          <div class="sa-preview" onclick="App.go('vitrine','${user.id}')">
+            <div class="avatar">${user.name.split(' ').map(n=>n[0]).slice(0,2).join('')}</div>
+            <div class="sa-preview-info">
+              <b>${this.escapeHtml(user.name)}</b>
+              <span>${myAds.length} annonces en ligne${this.state.vitrinePackOn?' · + 5 articles bonus':''} · Vendeur actif</span>
+            </div>
+            <span class="sa-preview-go">Ouvrir ›</span>
+          </div>
+          <p class="sa-note">💡 Astuce : ajoutez votre lien de vitrine dans la bio de vos réseaux sociaux et vos statuts WhatsApp pour être retrouvé partout.</p>
+        </div>`;
+    }
+
+    document.getElementById('app').innerHTML = `
+      ${user.type==='pro' ? `<div class="shop-header"><div class="avatar">${user.name.split(' ').map(n=>n[0]).slice(0,2).join('')}</div>
+        <div><h2 style="margin:0;">${this.escapeHtml(user.name)}</h2><p style="margin:4px 0 0;opacity:.9;">Boutique Pro · ${myAds.length} annonces</p></div></div>`
+        : `<div class="section-title"><h2>Bonjour, ${this.escapeHtml(user.name)} 👋</h2></div>`}
+      <div class="tabs">
+        <button class="tab-btn ${tab==='annonces'?'active':''}" onclick="App.go('account','annonces')">Mes annonces (${myAds.length})</button>
+        <button class="tab-btn ${tab==='annonceur'?'active':''}" onclick="App.go('account','annonceur')">🏪 Espace Annonceur</button>
+        <button class="tab-btn ${tab==='parametres'?'active':''}" onclick="App.go('account','parametres')">Paramètres</button>
+      </div>
+      ${body}
+    `;
+    this.refreshFavCount();
+  },
+  setAccountType(t){ this.state.currentUser.type = t; },
+  saveSettings(){
+    this.state.currentUser.name = document.getElementById('setName').value.trim() || this.state.currentUser.name;
+    document.getElementById('accountLabel').textContent = this.state.currentUser.name.split(' ')[0];
+    this.toast('Paramètres enregistrés ✅');
+    this.go('account','parametres');
+  },
+  deleteAd(adId){
+    if(!confirm('Supprimer définitivement cette annonce ?')) return;
+    this.state.ads = this.state.ads.filter(a=>a.id!==adId);
+    this.toast('Annonce supprimée.');
+    this.go('account','annonces');
+  },
+  openBoostModal(adId){
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Booster mon annonce 🚀</h3>
+      <p class="sub">Simulez une mise en avant pour gagner en visibilité (paiement simulé).</p>
+      <div class="radio-cards" style="flex-direction:column;">
+        <label style="text-align:left;display:flex;justify-content:space-between;" onclick="App.boostAd('${adId}', null)"><span>🔝 Remontée simple — Gratuit</span></label>
+        <label style="text-align:left;display:flex;justify-content:space-between;" onclick="App.boostAd('${adId}', 'urgent')"><span>🔴 Badge Urgent — 1 000 FCFA</span></label>
+        <label style="text-align:left;display:flex;justify-content:space-between;" onclick="App.boostAd('${adId}', 'premium')"><span>🟡 Badge Premium — 2 500 FCFA</span></label>
+      </div>
+    `);
+  },
+  boostAd(adId, badge){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    ad.createdAt = Date.now();
+    if(badge && !ad.badges.includes(badge)){
+      ad.badges.push(badge);
+      this.state.simulatedRevenue = (this.state.simulatedRevenue||0) + (badge==='urgent' ? 1000 : 2500);
+    }
+    this.closeModal();
+    this.toast(badge ? `Paiement simulé effectué ✅ Badge "${badge}" activé.` : 'Votre annonce a été remontée en tête de liste ✅');
+    this.go('account','annonces');
+  },
+
+  /* ---------- CHAT SIMULÉ ---------- */
+  startChatWithAd(adId){
+    this.requireAuth(()=>{
+      const ad = this.state.ads.find(a=>a.id===adId);
+      if(!ad) return;
+      const seller = this.userById(ad.sellerId);
+      const me = this.state.currentUser;
+      let conv = this.state.chats.find(c=>c.adId===adId);
+      if(!conv){
+        const firstText = `Bonjour, je suis intéressé(e) par votre annonce : ${ad.title}`;
+        conv = { id:this.uid('c'), adId:ad.id, adTitle:ad.title, withId:seller.id, withName:seller.name, messages:[
+          {from:'me', text:firstText, time:"À l'instant"}
+        ]};
+        this.state.chats.unshift(conv);
+        // 🔔 Notification temps réel : le vendeur est alerté immédiatement de la prise de contact
+        this.pushNotify({ to:seller.id, fromId:me.id, fromName:me.name, adId:ad.id, adTitle:ad.title, convId:conv.id, text:firstText, kind:'contact' });
+        this.toast('✅ Prise de contact envoyée — le vendeur est notifié en temps réel.');
+      }
+      this.state.activeChatId = conv.id;
+      this.go('chat', conv.id);
+    });
+  },
+  renderChat(convId){
+    if(!this.state.currentUser){
+      if(convId) this.state.pendingChatId = convId; // arrivée via notification → on mémorise la cible
+      document.getElementById('app').innerHTML = `<div class="empty-state"><div class="emoji">💬</div><p>Connectez-vous pour accéder à votre messagerie.</p>
+        <button class="btn-primary" onclick="App.openLoginModal(()=>App.go('chat'))">Se connecter</button></div>`;
+      return;
+    }
+    if(convId) this.state.activeChatId = convId;
+    if(this.state.pendingChatId) this.state.activeChatId = this.state.pendingChatId; // cible notifiée : on l'attend même si pas encore synchronisée
+    if(!this.state.chats.find(c=>c.id===this.state.activeChatId) && this.state.chats.length && !this.state.pendingChatId) this.state.activeChatId = this.state.chats[0].id;
+    const active = this.state.chats.find(c=>c.id===this.state.activeChatId);
+    if(active){ this.state.pendingChatId = null; this.markConvRead(active.id); } // conversation vue → notifications associées lues
+
+    document.getElementById('app').innerHTML = `
+      <div class="section-title"><h2>Messagerie</h2></div>
+      <div class="chat-layout">
+        <div class="chat-list">
+          ${this.state.chats.map(c=>{
+            const last = c.messages[c.messages.length-1];
+            return `<div class="chat-list-item ${active&&c.id===active.id?'active':''}" onclick="App.go('chat','${c.id}')">
+              <div class="avatar" style="width:36px;height:36px;font-size:13px;">${c.withName.split(' ').map(n=>n[0]).slice(0,2).join('')}</div>
+              <div><div class="name">${this.escapeHtml(c.withName)}</div><div class="preview">${this.escapeHtml(last?last.text:'')}</div></div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="chat-window">
+          ${active ? `
+          <div class="chat-window-head">
+            <div class="avatar" style="width:36px;height:36px;font-size:13px;">${active.withName.split(' ').map(n=>n[0]).slice(0,2).join('')}</div>
+            <div><div style="font-weight:700;font-size:13.5px;">${this.escapeHtml(active.withName)}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">à propos de : ${this.escapeHtml(active.adTitle)}</div></div>
+          </div>
+          <div class="chat-messages" id="chatMessages">
+            ${active.messages.map(m=>`<div class="msg ${m.from==='me'?'me':'them'}">${this.escapeHtml(m.text)}</div>`).join('')}
+          </div>
+          <div class="chat-input-row">
+            <input type="text" id="chatInput" placeholder="Écrivez un message..." onkeydown="if(event.key==='Enter') App.sendChatMessage()">
+            <button onclick="App.sendChatMessage()">➤</button>
+          </div>` : (this.state.pendingChatId
+            ? `<div class="empty-state"><div class="emoji">⏳</div><p>Synchronisation de la conversation…<br><span style="font-size:12px;color:var(--text-muted);">Elle arrive depuis un autre appareil, cela ne prend que quelques secondes.</span></p></div>`
+            : `<div class="empty-state"><p>Aucune conversation.</p></div>`)}
+        </div>
+      </div>
+    `;
+    const box = document.getElementById('chatMessages');
+    if(box) box.scrollTop = box.scrollHeight;
+  },
+  sendChatMessage(){
+    const input = document.getElementById('chatInput');
+    const text = input.value.trim();
+    if(!text) return;
+    const conv = this.state.chats.find(c=>c.id===this.state.activeChatId);
+    conv.messages.push({from:'me', text, time:"À l'instant"});
+    input.value='';
+    // 🔔 Notification temps réel au destinataire (vendeur ou acheteur)
+    const me = this.state.currentUser;
+    if(me && conv.withId && conv.withId !== me.id){
+      this.pushNotify({ to:conv.withId, fromId:me.id, fromName:me.name, adId:conv.adId, adTitle:conv.adTitle, convId:conv.id, text, kind:'message' });
+    }
+    this.renderChat();
+    setTimeout(()=>{
+      const reply = CHAT_REPLIES[Math.floor(Math.random()*CHAT_REPLIES.length)];
+      conv.messages.push({from:'them', text: reply, time:"À l'instant"});
+      if(this.state.activeChatId === conv.id) this.renderChat();
+    }, 1200);
+  },
+
+  /* ---------- NOTIFICATIONS TEMPS RÉEL ---------- */
+  async initNotificationSystem(){
+    // Service worker : requis pour les notifications (surtout sur mobile Android)
+    if('serviceWorker' in navigator){
+      try{ this._swReg = await navigator.serviceWorker.register('/sw.js'); }catch(e){ /* fallback : Notification() simple */ }
+    }
+    // Clic sur une notification navigateur alors que l'app est déjà ouverte
+    if(navigator.serviceWorker){
+      navigator.serviceWorker.addEventListener('message', (ev)=>{
+        if(ev.data && ev.data.type==='airbubees-navigate' && ev.data.hash){
+          const parts = String(ev.data.hash).split(':');
+          this.openNotifTarget(parts[1]);
+        }
+      });
+    }
+    this.startNotifPolling();
+  },
+  startNotifPolling(){
+    if(this._notifTimer) clearInterval(this._notifTimer);
+    this._notifTimer = setInterval(()=>this.pollNotifs(), 8000); // synchro régulière (l'instantané est assuré par le SSE)
+    this.pollNotifs();
+  },
+  connectNotifStream(){
+    // Canal temps réel Server-Sent Events : pousse les notifications dès leur création,
+    // même quand l'onglet est en arrière-plan (pas de throttling des timers).
+    if(!('EventSource' in window)) return;
+    this.disconnectNotifStream();
+    const me = this.state.currentUser;
+    if(!me) return;
+    try{
+      const es = new EventSource('/api/notifications/stream?userId='+encodeURIComponent(me.id));
+      this._notifEs = es;
+      es.onmessage = (ev)=>{
+        try{
+          const n = JSON.parse(ev.data);
+          if(!n || !n.id || this.state.notifs.some(x=>x.id===n.id)) return;
+          this.state.notifs.unshift(n);
+          this.processNotifs();
+          this.updateNotifBadge();
+        }catch(e){ /* payload invalide : ignoré */ }
+      };
+      es.onerror = ()=>{ /* reconnexion automatique native d'EventSource */ };
+    }catch(e){ /* SSE indisponible : le polling prend le relais */ }
+  },
+  disconnectNotifStream(){
+    if(this._notifEs){ try{ this._notifEs.close(); }catch(e){} this._notifEs = null; }
+  },
+  async pollNotifs(){
+    const me = this.state.currentUser;
+    if(!me) return;
+    try{
+      const r = await fetch('/api/notifications?userId='+encodeURIComponent(me.id), { cache:'no-store' });
+      if(!r.ok) return;
+      const data = await r.json();
+      if(!data || !data.ok) return;
+      this.state.notifs = data.notifications || [];
+      this.processNotifs();
+      this.updateNotifBadge();
+    }catch(e){ /* serveur momentanément indisponible : silencieux */ }
+  },
+  processNotifs(){
+    if(!this._notifSeen) this._notifSeen = new Set();
+    const newOnes = [];
+    for(const n of this.state.notifs){
+      if(this._notifSeen.has(n.id)) continue;
+      this._notifSeen.add(n.id);
+      newOnes.push(n);
+      // 1. Matérialiser la conversation localement (elle suit l'annonceur sur tous ses appareils)
+      let conv = this.state.chats.find(c=>c.id===n.convId);
+      if(!conv){
+        conv = { id:n.convId, adId:n.adId, adTitle:n.adTitle, withId:n.fromId, withName:n.fromName, messages:[] };
+        this.state.chats.unshift(conv);
+      }
+      // 2. Ajouter le message reçu s'il n'est pas déjà présent
+      if(n.text && !conv.messages.some(m=>m.from==='them' && m.text===n.text)){
+        conv.messages.push({ from:'them', text:n.text, time:"À l'instant" });
+      }
+    }
+    if(!newOnes.length) return;
+    // 3. Alerte utilisateur : toast + notification navigateur (au plus 1 par cycle, si non lues)
+    const unread = newOnes.filter(n=>!n.read);
+    if(unread.length){
+      const n = unread[0];
+      const onChat0 = (location.hash.replace('#','')||'').startsWith('chat');
+      const viewingThisConv = onChat0 && this.state.activeChatId === n.convId;
+      if(!viewingThisConv){
+        this.toast(n.kind==='contact'
+          ? `🛎️ ${n.fromName} s'intéresse à votre annonce !`
+          : `💬 Nouveau message de ${n.fromName}`);
+        this.showBrowserNotification(n);
+      }
+    }
+    // 4. Rafraîchir la messagerie si elle est ouverte (sans écraser la saisie en cours)
+    const onChat = (location.hash.replace('#','')||'').startsWith('chat');
+    if(onChat){
+      const inp = document.getElementById('chatInput');
+      if(!inp || document.activeElement!==inp) this.renderChat();
+    }
+  },
+  async showBrowserNotification(n){
+    try{
+      if(!('Notification' in window) || Notification.permission!=='granted') return;
+      const title = n.kind==='contact' ? '🛎️ Airbubess — Nouveau client intéressé' : '💬 Airbubess — Nouveau message';
+      const body = `${n.fromName} · ${n.adTitle}` + (n.text ? `\n${n.text}` : '');
+      const options = {
+        body,
+        icon:'/icon.png', badge:'/icon.png',
+        tag:'airbubees-'+n.convId,
+        data:{ url: location.origin + location.pathname + '#chat:' + n.convId, hash:'chat:'+n.convId }
+      };
+      if(this._swReg && this._swReg.showNotification){
+        await this._swReg.showNotification(title, options);
+      } else {
+        const notif = new Notification(title, options);
+        notif.onclick = ()=>{ window.focus(); this.openNotifTarget(n.convId); };
+      }
+    }catch(e){ /* jamais bloquant */ }
+  },
+  openNotifTarget(convId){
+    if(!convId) return;
+    this.markConvRead(convId);
+    this.closeModal();
+    this.go('chat', convId);
+  },
+  async askPushPermission(){
+    try{
+      if(!('Notification' in window)) return;
+      if(Notification.permission === 'default'){
+        const perm = await Notification.requestPermission();
+        if(perm==='granted') this.toast('🔔 Notifications activées ! Vous recevrez les alertes en temps réel.');
+      }
+    }catch(e){ /* refusé ou non supporté */ }
+  },
+  async pushNotify(payload){
+    try{
+      const r = await fetch('/api/notifications', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      return r.ok;
+    }catch(e){ return false; }
+  },
+  async markConvRead(convId){
+    const me = this.state.currentUser;
+    if(!me || !convId) return;
+    let changed = false;
+    this.state.notifs.forEach(n=>{ if(n.convId===convId && !n.read){ n.read = true; changed = true; } });
+    if(changed) this.updateNotifBadge();
+    try{ await fetch('/api/notifications', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId: me.id, convId }) }); }catch(e){}
+  },
+  async markAllNotifsRead(){
+    const me = this.state.currentUser;
+    if(!me) return;
+    this.state.notifs.forEach(n=>{ n.read = true; });
+    this.updateNotifBadge();
+    try{ await fetch('/api/notifications', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId: me.id }) }); }catch(e){}
+  },
+  updateNotifBadge(){
+    const el = document.getElementById('notifCount');
+    if(!el) return;
+    const unread = this.state.notifs.filter(n=>!n.read).length;
+    el.textContent = unread > 99 ? '99+' : String(unread);
+    el.classList.toggle('hidden', unread===0);
+    const cb = document.getElementById('chatBadge');
+    if(cb){
+      const convs = new Set(this.state.notifs.filter(n=>!n.read && n.convId).map(n=>n.convId));
+      cb.textContent = String(convs.size);
+      cb.classList.toggle('hidden', convs.size===0);
+    }
+  },
+  notifTime(ts){
+    const d = Date.now() - ts;
+    if(d < 60000) return "À l'instant";
+    if(d < 3600000) return 'il y a ' + Math.floor(d/60000) + ' min';
+    const t = new Date(ts);
+    const hhmm = String(t.getHours()).padStart(2,'0') + ':' + String(t.getMinutes()).padStart(2,'0');
+    if(d < 86400000) return hhmm;
+    return t.toLocaleDateString('fr-FR', { day:'numeric', month:'short' }) + ' · ' + hhmm;
+  },
+  openNotifPanel(){
+    if(!this.state.currentUser){
+      this.openModal(`<button class="modal-close" onclick="App.closeModal()">✕</button>
+        <h3>🔔 Notifications</h3>
+        <div class="notif-empty"><div class="emoji">🔕</div><p>Connectez-vous pour recevoir vos notifications de contact en temps réel.</p>
+        <button class="btn-primary" onclick="App.closeModal(); App.openLoginModal(()=>{ App.openNotifPanel(); })">Se connecter</button></div>`);
+      return;
+    }
+    const list = this.state.notifs;
+    const canAsk = ('Notification' in window) && Notification.permission!=='granted';
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>🔔 Notifications</h3>
+      ${canAsk ? `<button class="notif-enable-btn" onclick="App.askPushPermission()">📲 Activer les notifications push sur cet appareil</button>` : ''}
+      ${list.length ? `
+        <div class="notif-list">
+          ${list.map(n=>{
+            const label = n.kind==='contact'
+              ? `${this.escapeHtml(n.fromName)} s'intéresse à votre annonce`
+              : `${this.escapeHtml(n.fromName)} vous a écrit`;
+            return `<div class="notif-item ${n.read?'':'unread'}" onclick="App.openNotifTarget('${n.convId}')">
+              <div class="notif-ico ${n.kind==='contact'?'ico-contact':'ico-msg'}">${n.kind==='contact'?'🛎️':'💬'}</div>
+              <div class="notif-txt">
+                <div class="notif-title">${label}</div>
+                <div class="notif-sub">${this.escapeHtml(n.adTitle)}</div>
+                ${n.text?`<div class="notif-msg">« ${this.escapeHtml(n.text)} »</div>`:''}
+                <div class="notif-time">${this.notifTime(n.ts)}</div>
+              </div>
+              ${n.read?'':'<span class="notif-dot"></span>'}
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="notif-actions">
+          <button class="btn-secondary" onclick="App.markAllNotifsRead(); App.openNotifPanel();">✓ Tout marquer comme lu</button>
+          <button class="btn-secondary" onclick="App.closeModal(); App.go('chat')">💬 Ouvrir la messagerie</button>
+        </div>`
+      : `<div class="notif-empty"><div class="emoji">🔕</div><p>Aucune notification pour le moment.<br>Vous serez alerté dès qu'un client prendra contact avec vous.</p></div>`}
+    `);
+  },
+
+  /* ---------- ADMIN INVISIBLE (accès uniquement via Ctrl + Alt + A) ---------- */
+  openAdminAccess(){
+    this.closeModal();
+    this.go('admin', 'overview');
+  },
+
+  /* ---------- TABLEAU DE BORD ADMIN (accès restreint et surveillé) ---------- */
+  renderAdmin(tab){
+    tab = tab || this.state.adminTab || 'overview';
+    // Accès strictement lié à une session serveur valide (identifiant + mot de passe).
+    // Aucune aide, aucun indice : les identifiants ne figurent nulle part sur le site.
+    if(!this.state.adminAuthed){
+      this.renderAdminLogin();
+      return;
+    }
+    this.state.adminTab = tab;
+    const ads = this.state.ads;
+    const users = this.state.users;
+    const pending = ads.filter(a=>a.status==='En_attente').length;
+    const reports = this.state.reports.filter(r=>!r.resolved);
+
+    let content = '';
+    if(tab==='overview'){
+      const byCat = CATEGORIES.map(c=>({name:c.name, icon:c.icon, count: ads.filter(a=>a.category===c.id && a.status==='Validee').length}));
+      const maxCount = Math.max(1, ...byCat.map(c=>c.count));
+      const recentUsers = [...users].slice(-5).reverse();
+      content = `
+        <div class="mod-stats">
+          <div class="mod-stat"><div class="num">${users.length}</div><div class="label">Utilisateurs</div></div>
+          <div class="mod-stat"><div class="num">${ads.length}</div><div class="label">Annonces totales</div></div>
+          <div class="mod-stat"><div class="num">${pending}</div><div class="label">En attente</div></div>
+          <div class="mod-stat"><div class="num">${this.fmtPrice(this.state.simulatedRevenue||0)}</div><div class="label">Revenu simulé (boosts)</div></div>
+        </div>
+        <div class="adm-quick">
+          <button class="btn-primary" onclick="App.state.adminAdFilter='En_attente'; App.go('admin','annonces')">✅ Modérer ${pending} annonce${pending>1?'s':''} en attente</button>
+          <button class="btn-secondary" onclick="App.go('admin','statistiques')">📈 Statistiques détaillées</button>
+          <button class="btn-secondary" onclick="App.go('admin','signalements')">🚩 Signalements (${reports.length})</button>
+          <button class="btn-secondary" onclick="App.go('admin','bannieres')">📣 Bannières & partenaires</button>
+          <button class="btn-secondary" onclick="App.go('admin','credit')">🏦 Simulateur de crédit</button>
+          <button class="btn-secondary" onclick="App.go('admin','youtube')">▶️ Bannière YouTube</button>
+          <button class="btn-secondary" onclick="App.go('admin','site')">🎨 Site & Footer</button>
+        </div>
+        <h3 style="margin-top:26px;">Annonces validées par catégorie</h3>
+        <div class="admin-bars">
+          ${byCat.map(c=>`<div class="admin-bar-row">
+            <span class="admin-bar-label">${c.icon} ${c.name}</span>
+            <div class="admin-bar-track"><div class="admin-bar-fill" style="width:${(c.count/maxCount*100)}%;"></div></div>
+            <span class="admin-bar-count">${c.count}</span>
+          </div>`).join('')}
+        </div>
+        <h3 style="margin-top:26px;">Derniers inscrits</h3>
+        <table class="mod-table">
+          <thead><tr><th>Nom</th><th>Contact</th><th>Type</th></tr></thead>
+          <tbody>
+            ${recentUsers.map(u=>`<tr><td>${this.escapeHtml(u.name)}</td><td>${this.escapeHtml(u.email||u.phone||'—')}</td><td>${u.role==='admin'?'🛡️ Admin':(u.type==='pro'?'🏪 Boutique Pro':'👤 Particulier')}</td></tr>`).join('')}
+          </tbody>
+        </table>
+      `;
+    } else if(tab==='utilisateurs'){
+      content = `
+        <h3 style="margin-top:0;">Gestion des utilisateurs (${users.length})</h3>
+        <table class="mod-table">
+          <thead><tr><th>Nom</th><th>Contact</th><th>Type</th><th>Annonces</th><th>Statut</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${users.map(u=>{
+              const count = ads.filter(a=>a.sellerId===u.id).length;
+              const isAdmin = u.role==='admin';
+              return `<tr>
+                <td>${this.escapeHtml(u.name)}</td>
+                <td>${this.escapeHtml(u.email||u.phone||'—')}</td>
+                <td>${isAdmin?'🛡️ Admin':(u.type==='pro'?'🏪 Pro':'👤 Particulier')}</td>
+                <td>${count}</td>
+                <td>${u.blocked?'<span class="status-pill Refusee">Bloqué</span>':'<span class="status-pill Validee">Actif</span>'}</td>
+                <td><div class="mod-actions">
+                  ${isAdmin ? '<span style="color:var(--text-muted);font-size:11.5px;">—</span>' : `
+                    <button onclick="App.toggleUserBlock('${u.id}')">${u.blocked?'Débloquer':'Bloquer'}</button>
+                    <button onclick="App.toggleUserType('${u.id}')">${u.type==='pro'?'Passer Particulier':'Passer Pro'}</button>
+                    <button class="reject" onclick="App.deleteUser('${u.id}')">Supprimer</button>
+                  `}
+                </div></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      `;
+    } else if(tab==='annonces'){
+      content = this.adsManagementHTML(ads);
+    } else if(tab==='statistiques'){
+      content = this.statsManagementHTML(ads, users);
+    } else if(tab==='messages'){
+      content = this.messagesManagementHTML();
+    } else if(tab==='signalements'){
+      content = this.reportsManagementHTML(reports);
+    } else if(tab==='bannieres'){
+      content = this.adminBannersHTML();
+    } else if(tab==='credit'){
+      content = this.adminCreditHTML();
+    } else if(tab==='youtube'){
+      content = this.adminYouTubeHTML();
+    } else if(tab==='site'){
+      content = this.adminSiteHTML();
+    } else if(tab==='parametres'){
+      content = `
+        <div class="detail-card">
+          <div class="form-row"><label>Nom du site</label><input type="text" value="Airbubess" id="admSiteName"></div>
+          <div class="form-row"><label>Email support</label><input type="text" value="support@airbubess.sn" id="admSupportEmail"></div>
+          <div class="form-row"><label class="checkbox-row"><input type="checkbox" checked> Autoriser les inscriptions Boutique Pro</label></div>
+          <div class="form-row"><label class="checkbox-row"><input type="checkbox" checked> Autoriser la connexion par email</label></div>
+          <button class="btn-primary" onclick="App.toast('Paramètres enregistrés ✅ (démo)')">Enregistrer</button>
+        </div>
+      `;
+    }
+
+    document.getElementById('app').innerHTML = `
+      <div class="section-title"><h2>🛡️ Tableau de bord Admin</h2></div>
+      <div class="admin-layout">
+        <aside class="admin-sidebar">
+          <button class="admin-nav-btn ${tab==='overview'?'active':''}" onclick="App.go('admin','overview')">📊 Vue d'ensemble</button>
+          <button class="admin-nav-btn ${tab==='utilisateurs'?'active':''}" onclick="App.go('admin','utilisateurs')">👥 Utilisateurs</button>
+          <button class="admin-nav-btn ${tab==='annonces'?'active':''}" onclick="App.go('admin','annonces')">📦 Annonces${pending?` <span class="badge-count-inline">${pending}</span>`:''}</button>
+          <button class="admin-nav-btn ${tab==='statistiques'?'active':''}" onclick="App.go('admin','statistiques')">📈 Statistiques</button>
+          <button class="admin-nav-btn ${tab==='messages'?'active':''}" onclick="App.go('admin','messages')">💬 Messages${this.state.chats.length?` <span class="badge-count-inline">${this.state.chats.length}</span>`:''}</button>
+          <button class="admin-nav-btn ${tab==='signalements'?'active':''}" onclick="App.go('admin','signalements')">🚩 Signalements${reports.length?` <span class="badge-count-inline">${reports.length}</span>`:''}</button>
+          <button class="admin-nav-btn ${tab==='bannieres'?'active':''}" onclick="App.go('admin','bannieres')">📣 Bannières & Partenaires</button>
+          <button class="admin-nav-btn ${tab==='credit'?'active':''}" onclick="App.go('admin','credit')">🏦 Partenaires Crédit</button>
+          <button class="admin-nav-btn ${tab==='youtube'?'active':''}" onclick="App.go('admin','youtube')">▶️ Chaîne YouTube</button>
+          <button class="admin-nav-btn ${tab==='site'?'active':''}" onclick="App.go('admin','site')">🎨 Site & Footer</button>
+          <button class="admin-nav-btn ${tab==='parametres'?'active':''}" onclick="App.go('admin','parametres')">⚙️ Paramètres</button>
+          <button class="admin-nav-btn" onclick="App.adminLogout()" style="color:#C0392B;">🚪 Quitter l'espace admin</button>
+        </aside>
+        <section class="admin-content">${content}</section>
+      </div>
+    `;
+  },
+  /* Écran de connexion administrateur — identifiant + mot de passe, zéro indice affiché */
+  renderAdminLogin(){
+    document.getElementById('app').innerHTML = `
+      <div class="admin-login-wrap">
+        <div class="admin-login">
+          <div class="admin-login-ico">🛡️</div>
+          <h2>Espace Administrateur</h2>
+          <p class="admin-login-sub">Accès restreint et surveillé.<br>Authentification par identifiant et mot de passe.</p>
+          <div class="form-row">
+            <label>Identifiant</label>
+            <input type="text" id="admLogin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')App.adminLogin()">
+          </div>
+          <div class="form-row">
+            <label>Mot de passe</label>
+            <div class="adm-pass-wrap">
+              <input type="password" id="admPass" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminLogin()">
+              <button type="button" class="adm-eye" onclick="App.toggleAdmPass()" aria-label="Afficher ou masquer le mot de passe">👁️</button>
+            </div>
+          </div>
+          <div id="admLoginErr" class="adm-err" style="display:none;"></div>
+          <button class="btn-primary" id="admLoginBtn" style="width:100%;margin-top:4px;" onclick="App.adminLogin()">🔐 Accéder au tableau de bord</button>
+          <p class="admin-login-note">🔒 Connexion chiffrée · 5 tentatives maximum · session 8 h</p>
+        </div>
+      </div>`;
+    // Une session valide déjà ouverte dans cet onglet ? Vérification silencieuse côté serveur.
+    this.adminVerifyToken().then(ok=>{
+      if(ok && (location.hash.replace('#','')||'').startsWith('admin')) this.renderAdmin(this.state.adminTab||'overview');
+    });
+  },
+  toggleAdmPass(){
+    const inp = document.getElementById('admPass');
+    if(!inp) return;
+    inp.type = inp.type==='password' ? 'text' : 'password';
+  },
+  async adminVerifyToken(){
+    const token = sessionStorage.getItem('ab_admin_token');
+    if(!token){ this.state.adminAuthed = false; return false; }
+    try{
+      const r = await fetch('/api/admin-auth', { headers:{ 'Authorization':'Bearer '+token }, cache:'no-store' });
+      const d = await r.json();
+      this.state.adminAuthed = !!(d && d.ok);
+      return this.state.adminAuthed;
+    }catch(e){
+      this.state.adminAuthed = false;
+      return false;
+    }
+  },
+  async adminLogin(){
+    const loginEl = document.getElementById('admLogin');
+    const passEl = document.getElementById('admPass');
+    const err = document.getElementById('admLoginErr');
+    const btn = document.getElementById('admLoginBtn');
+    if(!loginEl || !passEl || !err || !btn) return;
+    const login = loginEl.value.trim();
+    const password = passEl.value;
+    if(!login || !password){
+      err.textContent = 'Veuillez saisir votre identifiant et votre mot de passe.';
+      err.style.display = 'block';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '⏳ Vérification sécurisée…';
+    err.style.display = 'none';
+    try{
+      const r = await fetch('/api/admin-auth', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ login, password })
+      });
+      const d = await r.json();
+      if(d && d.ok && d.token){
+        sessionStorage.setItem('ab_admin_token', d.token);
+        this.state.adminAuthed = true;
+        this.state.adminTab = 'overview';
+        this.toast('✅ Accès administrateur accordé');
+        passEl.value = '';
+        this.renderAdmin('overview');
+        return;
+      }
+      if(d && d.error==='locked'){
+        const min = Math.max(1, Math.ceil((d.retryAfter||60000)/60000));
+        err.textContent = '⛔ Trop de tentatives échouées. Accès temporairement verrouillé. Réessayez dans ' + min + ' min.';
+        btn.disabled = true;
+        setTimeout(()=>{ if(btn.isConnected){ btn.disabled=false; btn.textContent='🔐 Accéder au tableau de bord'; } }, Math.min(d.retryAfter||60000, 300000));
+      } else {
+        err.textContent = '⛔ Identifiants incorrects.';
+        if(d && typeof d.attemptsLeft === 'number') err.textContent += ' Tentatives restantes avant verrouillage : ' + d.attemptsLeft + '.';
+      }
+      err.style.display = 'block';
+    }catch(e){
+      err.textContent = '⚠️ Service de connexion momentanément indisponible. Réessayez.';
+      err.style.display = 'block';
+    }
+    btn.disabled = false;
+    btn.textContent = '🔐 Accéder au tableau de bord';
+  },
+  async adminLogout(){
+    const token = sessionStorage.getItem('ab_admin_token');
+    if(token){
+      try{ await fetch('/api/admin-auth', { method:'DELETE', headers:{ 'Authorization':'Bearer '+token } }); }catch(e){ /* silencieux */ }
+    }
+    sessionStorage.removeItem('ab_admin_token');
+    this.state.adminAuthed = false;
+    this.toast('🛡️ Session administrateur fermée');
+    this.renderAdmin();
+  },
+  adsManagementHTML(adsList){
+    const filter = this.state.adminAdFilter || 'all';
+    const counts = {
+      all: adsList.length,
+      En_attente: adsList.filter(a=>a.status==='En_attente').length,
+      Validee: adsList.filter(a=>a.status==='Validee').length,
+      Refusee: adsList.filter(a=>a.status==='Refusee').length
+    };
+    const ads = [...adsList].sort((a,b)=>b.createdAt-a.createdAt).filter(a=> filter==='all' ? true : a.status===filter);
+    return `
+      <h3 style="margin-top:0;">Gestion des annonces (${counts.all})</h3>
+      <div class="adm-filter-row">
+        <button class="adm-filter ${filter==='all'?'active':''}" onclick="App.setAdFilter('all')">Toutes (${counts.all})</button>
+        <button class="adm-filter ${filter==='En_attente'?'active':''}" onclick="App.setAdFilter('En_attente')">⏳ En attente (${counts.En_attente})</button>
+        <button class="adm-filter ${filter==='Validee'?'active':''}" onclick="App.setAdFilter('Validee')">✅ Validées (${counts.Validee})</button>
+        <button class="adm-filter ${filter==='Refusee'?'active':''}" onclick="App.setAdFilter('Refusee')">❌ Refusées (${counts.Refusee})</button>
+      </div>
+      ${ads.length ? `
+      <table class="mod-table">
+        <thead><tr><th>Photo</th><th>Titre</th><th>Vendeur</th><th>Statut</th><th>Badges</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${ads.map(ad=>{
+            const seller = this.userById(ad.sellerId);
+            return `<tr>
+              <td><img src="${ad.photos[0]}"></td>
+              <td>${this.escapeHtml(ad.title)}<br><span style="color:var(--text-muted);font-size:11.5px;">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · 📍 ${this.escapeHtml(ad.ville||ad.region)}</span></td>
+              <td>${seller?this.escapeHtml(seller.name):'—'}</td>
+              <td><span class="status-pill ${ad.status}">${this.statusLabel(ad.status)}</span></td>
+              <td>${ad.badges.map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
+              <td><div class="mod-actions">
+                <button onclick="App.go('ad','${ad.id}')">Voir</button>
+                ${ad.status!=='Validee'?`<button class="approve" onclick="App.moderateAd('${ad.id}','Validee')">Approuver</button>`:''}
+                ${ad.status!=='Refusee'?`<button class="reject" onclick="App.promptRefuse('${ad.id}')">Refuser</button>`:''}
+                <button class="badge-btn" onclick="App.toggleAdBadge('${ad.id}','premium')">Premium</button>
+                <button class="badge-btn" onclick="App.toggleAdBadge('${ad.id}','urgent')">Urgent</button>
+                <button class="reject" onclick="App.adminDeleteAd('${ad.id}')">Supprimer</button>
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>` : `<p style="color:var(--text-muted);font-size:13.5px;">Aucune annonce dans ce filtre.</p>`}
+    `;
+  },
+  setAdFilter(f){
+    this.state.adminAdFilter = f;
+    this.renderAdmin('annonces');
+  },
+  adminDeleteAd(adId){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
+    if(!confirm(`Supprimer définitivement l'annonce « ${ad.title} » ? Cette action est irréversible.`)) return;
+    this.state.ads = this.state.ads.filter(a=>a.id!==adId);
+    this.state.favoris = (this.state.favoris||[]).filter(id=>id!==adId);
+    this.toast('🗑️ Annonce supprimée définitivement.');
+    this.renderAdmin('annonces');
+  },
+  statsManagementHTML(ads, users){
+    const validees = ads.filter(a=>a.status==='Validee');
+    const vuesTotal = ads.reduce((s,a)=>s+(a.views||0),0);
+    const prixMoyen = validees.length ? Math.round(validees.reduce((s,a)=>s+a.price,0)/validees.length) : 0;
+    const premiumCount = ads.filter(a=>a.badges.includes('premium')).length;
+    const urgentCount = ads.filter(a=>a.badges.includes('urgent')).length;
+    const topAds = [...ads].sort((a,b)=>(b.views||0)-(a.views||0)).slice(0,5);
+    const regions = [...new Set(ads.map(a=>a.region))].map(r=>({r, count: ads.filter(a=>a.region===r).length})).sort((a,b)=>b.count-a.count);
+    const maxRegion = Math.max(1,...regions.map(x=>x.count));
+    const statusRows = [['Validee','✅ Validées'],['En_attente','⏳ En attente'],['Refusee','❌ Refusées']].map(([s,l])=>({s,l,count: ads.filter(a=>a.status===s).length}));
+    const maxStatus = Math.max(1,...statusRows.map(x=>x.count));
+    const pros = users.filter(u=>u.type==='pro').length;
+    const parts = users.filter(u=>u.type==='particulier').length;
+    return `
+      <div class="mod-stats">
+        <div class="mod-stat"><div class="num">${vuesTotal}</div><div class="label">Vues cumulées</div></div>
+        <div class="mod-stat"><div class="num">${this.fmtPrice(prixMoyen)}</div><div class="label">Prix moyen (validées)</div></div>
+        <div class="mod-stat"><div class="num">${premiumCount}</div><div class="label">Annonces Premium</div></div>
+        <div class="mod-stat"><div class="num">${urgentCount}</div><div class="label">Annonces Urgentes</div></div>
+      </div>
+      <h3 style="margin-top:26px;">Répartition par statut</h3>
+      <div class="admin-bars">
+        ${statusRows.map(x=>`<div class="admin-bar-row">
+          <span class="admin-bar-label">${x.l}</span>
+          <div class="admin-bar-track"><div class="admin-bar-fill ${x.s==='Refusee'?'bar-red':(x.s==='En_attente'?'bar-orange':'')}" style="width:${(x.count/maxStatus*100)}%;"></div></div>
+          <span class="admin-bar-count">${x.count}</span>
+        </div>`).join('')}
+      </div>
+      <h3 style="margin-top:26px;">Annonces par région</h3>
+      <div class="admin-bars">
+        ${regions.map(x=>`<div class="admin-bar-row">
+          <span class="admin-bar-label">📍 ${this.escapeHtml(x.r)}</span>
+          <div class="admin-bar-track"><div class="admin-bar-fill" style="width:${(x.count/maxRegion*100)}%;"></div></div>
+          <span class="admin-bar-count">${x.count}</span>
+        </div>`).join('')}
+      </div>
+      <h3 style="margin-top:26px;">Top 5 des annonces les plus vues</h3>
+      <table class="mod-table">
+        <thead><tr><th>Annonce</th><th>Vendeur</th><th>Prix</th><th>Vues</th></tr></thead>
+        <tbody>
+          ${topAds.map((a,i)=>`<tr>
+            <td>${i<3?['🥇','🥈','🥉'][i]:(i+1)+'.'} ${this.escapeHtml(a.title)}</td>
+            <td>${this.escapeHtml(this.userById(a.sellerId)?.name||'—')}</td>
+            <td>${a.gratuit?'Gratuit':this.fmtPrice(a.price)}</td>
+            <td><b>${a.views||0}</b> 👁️</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <h3 style="margin-top:26px;">Communauté</h3>
+      <div class="mod-stats">
+        <div class="mod-stat"><div class="num">${pros}</div><div class="label">🏪 Boutiques Pro</div></div>
+        <div class="mod-stat"><div class="num">${parts}</div><div class="label">👤 Particuliers</div></div>
+      </div>
+    `;
+  },
+  messagesManagementHTML(){
+    const chats = this.state.chats;
+    return `
+      <h3 style="margin-top:0;">Conversations de la plateforme (${chats.length})</h3>
+      ${chats.length ? `
+      <table class="mod-table">
+        <thead><tr><th>Annonce</th><th>Avec</th><th>Messages</th><th>Dernier message</th><th>Actions</th></tr></thead>
+        <tbody>
+          ${chats.map(c=>{
+            const last = c.messages[c.messages.length-1];
+            return `<tr>
+              <td>${this.escapeHtml(c.adTitle)}</td>
+              <td>${this.escapeHtml(c.withName)}</td>
+              <td>${c.messages.length}</td>
+              <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${this.escapeHtml(last?last.text:'—')}</td>
+              <td><div class="mod-actions"><button onclick="App.viewChatAdmin('${c.id}')">Voir la conversation</button></div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>` : `<p style="color:var(--text-muted);font-size:13.5px;">Aucune conversation sur la plateforme pour le moment.</p>`}
+    `;
+  },
+  viewChatAdmin(chatId){
+    const c = this.state.chats.find(x=>x.id===chatId);
+    if(!c) return;
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Conversation — ${this.escapeHtml(c.adTitle)}</h3>
+      <p class="sub">Avec ${this.escapeHtml(c.withName)} · lecture seule (vue administrateur)</p>
+      <div class="chat-messages" style="max-height:340px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;background:var(--bg);">
+        ${c.messages.map(m=>`<div class="msg ${m.from==='me'?'me':'them'}">${this.escapeHtml(m.text)}</div>`).join('')}
+      </div>
+    `);
+  },
+  reportsManagementHTML(reports){
+    return `
+      <h3 style="margin-top:0;">Signalements à traiter (${reports.length})</h3>
+      ${reports.length ? reports.map(r=>{
+        const ad = this.state.ads.find(a=>a.id===r.adId);
+        return `<div class="report-item">
+          <b>${ad?this.escapeHtml(ad.title):'(annonce supprimée)'}</b> — motif : <b>${this.escapeHtml(r.reason)}</b><br>
+          <span style="color:var(--text-muted);">${this.escapeHtml(r.message||'—')} · signalé par ${this.escapeHtml(r.reporterName)}</span>
+          <div class="mod-actions" style="margin-top:8px;">
+            ${ad?`<button onclick="App.go('ad','${ad.id}')">Voir l'annonce</button>`:''}
+            ${ad?`<button class="reject" onclick="App.moderateAd('${ad.id}','Refusee','Signalement confirmé par la modération'); App.resolveReport('${r.id}')">Refuser l'annonce</button>`:''}
+            <button class="approve" onclick="App.resolveReport('${r.id}')">Ignorer le signalement</button>
+          </div>
+        </div>`;
+      }).join('') : `<p style="color:var(--text-muted);font-size:13.5px;">Aucun signalement en attente. ✅</p>`}
+    `;
+  },
+  moderateAd(adId, status, reason){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    ad.status = status;
+    if(status==='Refusee') ad.refusalReason = reason || 'Non conforme aux règles de publication.';
+    else delete ad.refusalReason;
+    this.toast(`Annonce ${this.statusLabel(status).toLowerCase()}.`);
+    this.renderAdmin(this.state.adminTab || 'annonces');
+  },
+  promptRefuse(adId){
+    const reason = prompt("Motif du refus (visible par le vendeur) :", "Photos insuffisantes ou informations incomplètes.");
+    if(reason===null) return;
+    this.moderateAd(adId, 'Refusee', reason);
+  },
+  toggleAdBadge(adId, badge){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    const idx = ad.badges.indexOf(badge);
+    if(idx>-1) ad.badges.splice(idx,1); else ad.badges.push(badge);
+    this.renderAdmin(this.state.adminTab || 'annonces');
+  },
+  resolveReport(reportId){
+    const r = this.state.reports.find(x=>x.id===reportId);
+    if(r) r.resolved = true;
+    this.toast('Signalement traité.');
+    this.renderAdmin(this.state.adminTab || 'signalements');
+  },
+  toggleUserBlock(userId){
+    const u = this.userById(userId);
+    if(!u || u.role==='admin') return;
+    u.blocked = !u.blocked;
+    this.toast(u.blocked ? `${u.name} a été bloqué.` : `${u.name} a été débloqué.`);
+    this.renderAdmin('utilisateurs');
+  },
+  toggleUserType(userId){
+    const u = this.userById(userId);
+    if(!u || u.role==='admin') return;
+    u.type = u.type==='pro' ? 'particulier' : 'pro';
+    this.toast(`Le compte de ${u.name} est maintenant ${u.type==='pro'?'une Boutique Pro':'un compte particulier'}.`);
+    this.renderAdmin('utilisateurs');
+  },
+  deleteUser(userId){
+    const u = this.userById(userId);
+    if(!u || u.role==='admin') return;
+    if(!confirm(`Supprimer définitivement le compte de ${u.name} ?`)) return;
+    this.state.users = this.state.users.filter(x=>x.id!==userId);
+    this.state.ads = this.state.ads.filter(a=>a.sellerId!==userId);
+    this.toast('Compte supprimé.');
+    this.renderAdmin('utilisateurs');
+  },
+
+  /* ---------- ADMIN : BANNIÈRES & PARTENAIRES (publicité) ---------- */
+  adminHeaders(){
+    const token = sessionStorage.getItem('ab_admin_token');
+    return token ? { 'Content-Type':'application/json', 'Authorization':'Bearer '+token } : null;
+  },
+
+  adminBannersHTML(){
+    const list = this.state.banners || this.fallbackBanners();
+    const slots = { gauche:'Carré gauche', droit:'Carré droit', carrousel:'Carrousel défilant' };
+    const editorOpen = !!this.state.bnEditorId;
+    const editing = this.state.bnEditorId==='new' ? null : list.find(b=>b.id===this.state.bnEditorId);
+    const b = editing || {};
+
+    const editor = editorOpen ? `
+      <div class="detail-card" style="margin:12px 0 18px;">
+        <h3 style="margin-top:0;">${editing ? '✏️ Modifier la bannière' : '➕ Nouveau partenaire / sponsor'}</h3>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Nom du partenaire *</label><input type="text" id="bn_name" maxlength="40" value="${this.escapeHtml(b.name||'')}" placeholder="ex : Wave Sénégal"></div>
+          <div class="form-row"><label>Icône (emoji — choisissez dans la liste, tapez le vôtre, ou 🚫 pour aucune icône)</label><input type="text" id="bn_icon" maxlength="8" value="${this.escapeHtml(b.icon||'')}" placeholder="ex : 💸" oninput="App.bnMarkEmoji()">${this.bnEmojiHTML()}</div>
+        </div>
+        <div class="form-row"><label>Texte d'accroche (slogan du partenaire)</label><input type="text" id="bn_tagline" maxlength="160" value="${this.escapeHtml(b.tagline||'')}" placeholder="ex : Envoyez et recevez de l'argent partout au Sénégal"></div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Texte du bouton</label><input type="text" id="bn_cta" maxlength="30" value="${this.escapeHtml(b.cta||'')}" placeholder="ex : Découvrir"></div>
+          <div class="form-row"><label>Lien du partenaire (http…)</label><input type="url" id="bn_link" value="${this.escapeHtml(b.link||'')}" placeholder="https://…"></div>
+        </div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Emplacement</label>
+            <select id="bn_slot">
+              <option value="carrousel" ${(!b.slot||b.slot==='carrousel')?'selected':''}>Carrousel défilant (grand bandeau)</option>
+              <option value="gauche" ${b.slot==='gauche'?'selected':''}>Carré gauche (accueil)</option>
+              <option value="droit" ${b.slot==='droit'?'selected':''}>Carré droit (accueil)</option>
+            </select></div>
+          <div class="form-row"><label>Visibilité</label>
+            <label class="checkbox-row"><input type="checkbox" id="bn_active" ${editing ? (b.active?'checked':'') : 'checked'}> Bannière active (visible sur le site)</label></div>
+        </div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Couleur 1 du dégradé</label><input type="color" id="bn_c1" value="${this.escapeHtml(b.c1||'#1565C0')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_c1')}</div>
+          <div class="form-row"><label>Couleur 2 du dégradé</label><input type="color" id="bn_c2" value="${this.escapeHtml(b.c2||'#0B7A44')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_c2')}</div>
+        </div>
+        <div class="form-row"><label>Aperçu du dégradé (temps réel)</label><div class="bn-grad-preview" id="bnGradPreview" style="background:linear-gradient(120deg,${this.escapeHtml(b.c1||'#1565C0')},${this.escapeHtml(b.c2||'#0B7A44')})">Dégradé de la bannière</div></div>
+        <div class="form-row"><label>Image / logo du partenaire (facultatif — remplace l'emoji)</label>
+          <input type="file" accept="image/*" onchange="App.adminBannerPick(this)">
+          <div id="bnImgPreview">${this.state.bnImgDraft ? `<img class="adm-img-preview" src="${this.state.bnImgDraft}" alt="Aperçu du visuel">` : ''}</div>
+          <button id="bnImgRemove" type="button" class="btn-secondary" style="${this.state.bnImgDraft?'':'display:none;'}margin-top:8px;" onclick="App.adminBannerRemoveImg()">Retirer l'image</button>
+        </div>
+        <div class="form-row"><label>Vidéo du partenaire (facultative — MP4/WebM, 8 Mo max, prioritaire sur l'image)</label>
+          <input type="file" accept="video/*" onchange="App.adminBannerPickVideo(this)">
+          <div id="bnVideoPreview">${this.state.bnVideoDraft ? `<video class="adm-video-preview" src="${this.state.bnVideoDraft}" controls muted loop playsinline></video>` : ''}</div>
+          <button id="bnVideoRemove" type="button" class="btn-secondary" style="${this.state.bnVideoDraft?'':'display:none;'}margin-top:8px;" onclick="App.adminBannerRemoveVideo()">Retirer la vidéo</button>
+        </div>
+        <div class="form-row"><label>Affichage du média (avec ou sans dégradé)</label>
+          <select id="bn_bgmode">
+            <option value="gradient" ${b.bgMode!=='media'?'selected':''}>Avec dégradé — le média s'affiche en médaillon sur les couleurs</option>
+            <option value="media" ${b.bgMode==='media'?'selected':''}>Sans dégradé — média plein (vidéo, image ou emoji), aucun dégradé</option>
+          </select>
+        </div>
+        <div class="mod-actions" style="margin-top:14px;">
+          <button class="btn-primary" onclick="App.adminBannerSave()">💾 Enregistrer</button>
+          <button class="btn-secondary" onclick="App.adminBannerCancel()">Annuler</button>
+        </div>
+      </div>` : '';
+
+    const rows = list.map((p,i)=>`
+      <div class="adm-banner-item ${p.active?'':'is-off'}">
+        <div class="adm-banner-preview ${this.bannerIsFull(p) ? 'is-full' : ''}" style="background:${this.bannerIsFull(p) ? '#0A0F1A' : this.bannerGrad(p)}">${p.video ? `<video src="${p.video}" ${this.BN_VID_ATTRS}></video>` : (p.img ? `<img src="${p.img}" alt="">` : (p.icon || ''))}</div>
+        <div class="adm-banner-meta">
+          <div class="adm-banner-name">${this.escapeHtml(p.name)}
+            <span class="slot-pill ${p.slot}">${slots[p.slot]||this.escapeHtml(p.slot)}</span>
+            ${p.video ? '<span class="slot-pill media">🎬 Vidéo</span>' : (p.img ? '<span class="slot-pill media">🖼 Image</span>' : '')}
+            ${p.bgMode==='media' ? '<span class="slot-pill media">Sans dégradé</span>' : ''}
+            ${(!p.icon && !p.img && !p.video) ? '<span class="slot-pill noicon">Sans icône</span>' : ''}
+            ${p.active ? '<span class="state-pill on">Active</span>' : '<span class="state-pill off">Inactive</span>'}
+          </div>
+          <div class="adm-banner-tag">${this.escapeHtml(p.tagline||'')}</div>
+          ${p.link ? `<div class="adm-banner-link">🔗 ${this.escapeHtml(p.link)}</div>` : ''}
+        </div>
+        <div class="adm-banner-actions">
+          <button title="Monter dans l'ordre" ${i===0?'disabled':''} onclick="App.adminBannerMove('${p.id}',-1)">↑</button>
+          <button title="Descendre dans l'ordre" ${i===list.length-1?'disabled':''} onclick="App.adminBannerMove('${p.id}',1)">↓</button>
+          <button title="${p.active?'Masquer du site':'Afficher sur le site'}" onclick="App.adminBannerToggle('${p.id}')">${p.active?'👁 Masquer':'👁 Afficher'}</button>
+          <button onclick="App.adminBannerEdit('${p.id}')">✏️ Modifier</button>
+          <button class="reject" onclick="App.adminBannerDelete('${p.id}')">🗑 Supprimer</button>
+        </div>
+      </div>`).join('');
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <h3 style="margin:0;">Bannières & Partenaires (${list.length})</h3>
+        ${editorOpen ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-secondary" onclick="App.adminBannerToggleGlobal()">🎨 Dégradé global</button>
+          <button class="btn-primary" onclick="App.adminBannerEdit('new')">➕ Ajouter un partenaire</button>
+        </div>`}
+      </div>
+      ${editorOpen ? '' : this.adminBannerGlobalHTML(list)}
+      <p style="color:#4A6076;font-size:13px;margin:8px 0 4px;">Gérez ici les publicités de la page d'accueil : partenaires, sponsors, visuels, textes, couleurs et liens. Chaque modification est visible immédiatement par tous les visiteurs.</p>
+      ${editor}
+      ${editorOpen ? '' : `<div class="adm-banner-list">${rows || '<p style="color:#4A6076;">Aucune bannière pour le moment — ajoutez votre premier partenaire.</p>'}</div>`}
+    `;
+  },
+
+  /* ===== Couleurs des bannières : palette de choix rapides + aperçu live ===== */
+
+  /* Palette prédéfinie — cliquable pour choisir la couleur en un geste
+     (les champs « type=color » restent disponibles pour un choix personnalisé) */
+  BN_PALETTE: ['#00B5E2','#1565C0','#3949AB','#7B3FE4','#F0326E','#E53935','#FF8B00','#FFC107','#22B573','#0B7A44','#00BFA5','#1A1A2E'],
+
+  bnSwatchesHTML(inputId){
+    return `<div class="bn-swatches" data-input="${inputId}">${this.BN_PALETTE.map(c=>
+      `<button type="button" class="bn-swatch" style="background:${c}" data-hex="${c}" title="${c}" onclick="App.bnSetColor('${inputId}','${c}')"></button>`
+    ).join('')}</div>`;
+  },
+
+  /* Palette d'emojis cliquables pour l'icône du partenaire */
+  BN_EMOJIS: ['💸','📲','💰','🏦','🛒','🚚','🚗','🏠','✈️','🍔','🛡️','💼','💻','📱','🎯','🎁','⭐','🏆','🎉','☕','🏥','🎓','⛽','🥘'],
+
+  bnEmojiHTML(){
+    return `<div class="bn-swatches bn-emojis" id="bnEmojiPick"><button type="button" class="bn-swatch bn-emoji bn-noicon" data-emoji="" title="Aucune icône — ne pas afficher d'emoji sur la bannière" onclick="App.bnSetEmoji('')">🚫</button>${this.BN_EMOJIS.map(e=>
+      `<button type="button" class="bn-swatch bn-emoji" data-emoji="${e}" title="Utiliser ${e}" onclick="App.bnSetEmoji('${e}')">${e}</button>`
+    ).join('')}</div>`;
+  },
+
+  /* Clic sur un emoji de la palette → champ icône + marquage du choix */
+  bnSetEmoji(e){
+    const input = document.getElementById('bn_icon');
+    if(input) input.value = e;
+    this.bnMarkEmoji();
+  },
+  bnMarkEmoji(){
+    const input = document.getElementById('bn_icon');
+    if(!input) return;
+    const val = (input.value||'').trim();
+    document.querySelectorAll('#bnEmojiPick .bn-emoji').forEach(btn=>{
+      btn.classList.toggle('sel', btn.dataset.emoji === val);
+    });
+  },
+
+  /* Clic sur une pastille → valeur du champ + aperçu + marquage de la pastille choisie */
+  bnSetColor(inputId, hex){
+    const input = document.getElementById(inputId);
+    if(input) input.value = hex;
+    if(inputId && inputId.indexOf('cp_')===0) this.cpPreviewUpdate();
+    else this.bnPreviewUpdate();
+  },
+
+  /* Aperçu du dégradé en temps réel + synchronisation des pastilles sélectionnées.
+     Gère à la fois l'éditeur d'une bannière (bn_c1/bn_c2) et le panneau global (bn_g1/bn_g2). */
+  bnPreviewUpdate(){
+    const pairs = [
+      { c1:'bn_c1', c2:'bn_c2', pv:'bnGradPreview' },
+      { c1:'bn_g1', c2:'bn_g2', pv:'bnGradPreviewG' }
+    ];
+    for(const pr of pairs){
+      const i1 = document.getElementById(pr.c1);
+      if(!i1) continue;
+      const c1 = i1.value || '#1565C0';
+      const c2 = document.getElementById(pr.c2)?.value || '#0B7A44';
+      const pv = document.getElementById(pr.pv);
+      if(pv) pv.style.background = `linear-gradient(120deg,${c1},${c2})`;
+    }
+    // Marquage des pastilles dont la couleur correspond exactement au champ
+    document.querySelectorAll('.bn-swatches').forEach(sw=>{
+      const input = document.getElementById(sw.dataset.input);
+      if(!input) return;
+      sw.querySelectorAll('.bn-swatch').forEach(btn=>{
+        btn.classList.toggle('sel', (btn.dataset.hex||'').toLowerCase() === (input.value||'').toLowerCase());
+      });
+    });
+  },
+
+  /* Panneau « Dégradé global » : mêmes couleurs pour toutes les bannières en un clic */
+  adminBannerGlobalHTML(list){
+    if(!this.state.bnGlobalOpen) return '';
+    const first = list[0] || {};
+    return `
+      <div class="detail-card" style="margin:12px 0 18px;">
+        <h3 style="margin-top:0;">🎨 Dégradé global — toutes les bannières</h3>
+        <p style="color:#4A6076;font-size:13px;margin:0 0 12px;">Choisissez vos couleurs puis appliquez-les en un clic à toutes les bannières publicitaires (partenaires et sponsors).</p>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Couleur 1 du dégradé</label><input type="color" id="bn_g1" value="${this.escapeHtml(first.c1||'#1565C0')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_g1')}</div>
+          <div class="form-row"><label>Couleur 2 du dégradé</label><input type="color" id="bn_g2" value="${this.escapeHtml(first.c2||'#0B7A44')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_g2')}</div>
+        </div>
+        <div class="form-row"><label>Aperçu (temps réel)</label><div class="bn-grad-preview" id="bnGradPreviewG" style="background:linear-gradient(120deg,${this.escapeHtml(first.c1||'#1565C0')},${this.escapeHtml(first.c2||'#0B7A44')})">Dégradé appliqué à toutes les bannières</div></div>
+        <label class="checkbox-row" style="margin:10px 0 12px;"><input type="checkbox" id="bn_g_only1" checked> Changer uniquement la couleur 1 (conserve la couleur 2 de chaque bannière)</label>
+        <div class="mod-actions">
+          <button class="btn-primary" onclick="App.adminBannerApplyAll()">✨ Appliquer à toutes les bannières</button>
+          <button class="btn-secondary" onclick="App.adminBannerToggleGlobal()">Fermer</button>
+        </div>
+        <div style="border-top:1.5px solid #E4E9F0;margin:16px 0 4px;padding-top:14px;">
+          <h4 style="margin:0 0 6px;">🖼️ Mode d'affichage global</h4>
+          <p style="color:#4A6076;font-size:12.5px;margin:0 0 10px;"><b>Avec dégradé</b> — le média (vidéo, image ou emoji) s'affiche en médaillon sur les couleurs de chaque bannière. <b>Sans dégradé</b> — le média occupe toute la bannière (aucun dégradé).</p>
+          <div class="mod-actions">
+            <button class="btn-primary" onclick="App.adminBannerModeAll('gradient')">🎨 Avec dégradé — médaillon sur les couleurs</button>
+            <button class="btn-secondary" onclick="App.adminBannerModeAll('media')">🖼️ Sans dégradé — média plein</button>
+          </div>
+        </div>
+      </div>`;
+  },
+
+  adminBannerToggleGlobal(){
+    this.state.bnGlobalOpen = !this.state.bnGlobalOpen;
+    this.renderAdmin('bannieres');
+    if(this.state.bnGlobalOpen) this.bnPreviewUpdate();
+  },
+
+  async adminBannerApplyAll(){
+    const c1 = document.getElementById('bn_g1')?.value || '';
+    const c2 = document.getElementById('bn_g2')?.value || '';
+    const onlyC1 = !!document.getElementById('bn_g_only1')?.checked;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!confirm(`Appliquer ce dégradé à TOUTES les bannières (${onlyC1 ? 'couleur 1 seulement' : 'couleurs 1 et 2'}) ?`)) return;
+    try{
+      const r = await fetch('/api/banners', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ applyAll:true, c1, c2, onlyC1 })
+      });
+      const d = await r.json();
+      if(d && d.ok){
+        this.state.banners = d.banners;
+        this.state.bnGlobalOpen = false;
+        this.toast(onlyC1 ? 'Couleur 1 appliquée à toutes les bannières ✅' : 'Dégradé appliqué à toutes les bannières ✅');
+        this.adminRefreshBanners();
+      } else {
+        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'application globale.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* Mode d'affichage global : 'gradient' (média en médaillon sur les couleurs)
+     ou 'media' (média plein, sans dégradé) — appliqué à TOUTES les bannières */
+  async adminBannerModeAll(mode){
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    const label = mode==='media' ? 'SANS dégradé (média plein, sans couleurs)' : 'AVEC dégradé (média en médaillon sur les couleurs)';
+    if(!confirm(`Appliquer le mode ${label} à TOUTES les bannières ?`)) return;
+    try{
+      const r = await fetch('/api/banners', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ bgModeAll: mode })
+      });
+      const d = await r.json();
+      if(d && d.ok){
+        this.state.banners = d.banners;
+        this.toast(mode==='media' ? 'Mode « Sans dégradé » appliqué à toutes les bannières ✅' : 'Mode « Avec dégradé » appliqué à toutes les bannières ✅');
+        this.adminRefreshBanners();
+      } else {
+        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'application du mode.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* Rafraîchit l'interface après une mutation de bannière :
+     - dans l'espace admin → on re-rend l'onglet bannières
+     - ailleurs (jamais censé arriver, garde-fou) → on rafraîchit juste les bannières publiques */
+  adminRefreshBanners(){
+    const view = (location.hash.replace('#','') || 'home').split(':')[0].replace(/^\//,'');
+    if(view==='admin' || view==='moderation') this.renderAdmin('bannieres');
+    else this.renderPartnerBanners();
+  },
+
+  adminBannerEdit(id){
+    this.state.bnEditorId = id;
+    const b = id==='new' ? null : (this.state.banners||[]).find(x=>x.id===id);
+    this.state.bnImgDraft = b ? (b.img || '') : '';
+    this.state.bnVideoDraft = b ? (b.video || '') : '';
+    this.renderAdmin('bannieres');
+    this.bnMarkEmoji();
+  },
+  adminBannerCancel(){
+    this.state.bnEditorId = null;
+    this.state.bnImgDraft = null;
+    this.state.bnVideoDraft = null;
+    this.renderAdmin('bannieres');
+  },
+
+  /* Image : recadrage/ compression locale (canvas) avant envoi au serveur */
+  adminBannerPick(input){
+    const file = input.files && input.files[0];
+    if(!file) return;
+    if(!/^image\//.test(file.type)){ this.toast('Choisissez un fichier image (PNG, JPG, WebP…).'); input.value=''; return; }
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      const img = new Image();
+      img.onload = ()=>{
+        const max = 640;
+        let w = img.width, h = img.height;
+        if(w > max){ h = Math.round(h * max / w); w = max; }
+        const cv = document.createElement('canvas');
+        cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(img, 0, 0, w, h);
+        this.state.bnImgDraft = cv.toDataURL('image/jpeg', 0.85);
+        this.adminBannerRefreshImgPreview();
+      };
+      img.onerror = ()=>this.toast('Image illisible — essayez un autre fichier.');
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  },
+  adminBannerRefreshImgPreview(){
+    const pv = document.getElementById('bnImgPreview');
+    if(pv) pv.innerHTML = this.state.bnImgDraft ? `<img class="adm-img-preview" src="${this.state.bnImgDraft}" alt="Aperçu du visuel">` : '';
+    const rm = document.getElementById('bnImgRemove');
+    if(rm) rm.style.display = this.state.bnImgDraft ? '' : 'none';
+  },
+  adminBannerRemoveImg(){
+    this.state.bnImgDraft = '';
+    this.adminBannerRefreshImgPreview();
+  },
+
+  /* Vidéo : contrôle du type et du poids (8 Mo max) puis aperçu local avant enregistrement */
+  adminBannerPickVideo(input){
+    const file = input.files && input.files[0];
+    if(!file) return;
+    if(!/^video\//.test(file.type)){ this.toast('Choisissez un fichier vidéo (MP4, WebM…).'); input.value=''; return; }
+    const MAX = 8 * 1024 * 1024;
+    if(file.size > MAX){ this.toast('Vidéo trop lourde (8 Mo maximum) — choisissez un clip plus court ou compressez-la.'); input.value=''; return; }
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      this.state.bnVideoDraft = reader.result;
+      this.adminBannerRefreshVideoPreview();
+    };
+    reader.onerror = ()=>this.toast('Vidéo illisible — essayez un autre fichier.');
+    reader.readAsDataURL(file);
+  },
+  adminBannerRefreshVideoPreview(){
+    const pv = document.getElementById('bnVideoPreview');
+    if(pv) pv.innerHTML = this.state.bnVideoDraft ? `<video class="adm-video-preview" src="${this.state.bnVideoDraft}" controls muted loop playsinline></video>` : '';
+    const rm = document.getElementById('bnVideoRemove');
+    if(rm) rm.style.display = this.state.bnVideoDraft ? '' : 'none';
+  },
+  adminBannerRemoveVideo(){
+    this.state.bnVideoDraft = '';
+    this.adminBannerRefreshVideoPreview();
+  },
+
+  async adminBannerSave(){
+    const name = (document.getElementById('bn_name')?.value || '').trim();
+    if(!name){ this.toast('Le nom du partenaire est obligatoire.'); return; }
+    const body = {
+      name,
+      icon: (document.getElementById('bn_icon')?.value || '').trim(),
+      tagline: (document.getElementById('bn_tagline')?.value || '').trim(),
+      cta: (document.getElementById('bn_cta')?.value || '').trim() || 'En savoir plus',
+      link: (document.getElementById('bn_link')?.value || '').trim(),
+      c1: document.getElementById('bn_c1')?.value || '#1565C0',
+      c2: document.getElementById('bn_c2')?.value || '#0B7A44',
+      slot: document.getElementById('bn_slot')?.value || 'carrousel',
+      active: !!document.getElementById('bn_active')?.checked,
+      img: this.state.bnImgDraft === '' ? null : this.state.bnImgDraft,
+      video: this.state.bnVideoDraft === '' ? null : this.state.bnVideoDraft,
+      bgMode: document.getElementById('bn_bgmode')?.value || 'gradient'
+    };
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    const isEdit = this.state.bnEditorId && this.state.bnEditorId !== 'new';
+    try{
+      const r = await fetch('/api/banners', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers,
+        body: JSON.stringify(isEdit ? { ...body, id: this.state.bnEditorId } : body)
+      });
+      const d = await r.json();
+      if(d && d.ok){
+        this.state.banners = d.banners;
+        this.state.bnEditorId = null;
+        this.state.bnImgDraft = null;
+        this.toast(isEdit ? 'Bannière mise à jour ✅' : 'Partenaire ajouté ✅');
+        this.adminRefreshBanners();
+      } else {
+        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  async adminBannerDelete(id){
+    const b = (this.state.banners||[]).find(x=>x.id===id);
+    if(!confirm(`Supprimer la bannière « ${b ? b.name : '?'} » ?`)) return;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/banners?id='+encodeURIComponent(id), { method:'DELETE', headers });
+      const d = await r.json();
+      if(d && d.ok){ this.state.banners = d.banners; this.toast('Bannière supprimée.'); this.adminRefreshBanners(); }
+      else this.toast('Suppression impossible.');
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  async adminBannerMove(id, dir){
+    const list = this.state.banners || [];
+    const i = list.findIndex(b=>b.id===id);
+    const j = i + dir;
+    if(i<0 || j<0 || j>=list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/banners', { method:'PATCH', headers, body: JSON.stringify({ order: list.map(b=>b.id) }) });
+      const d = await r.json();
+      if(d && d.ok){ this.state.banners = d.banners; this.adminRefreshBanners(); }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  async adminBannerToggle(id){
+    const b = (this.state.banners||[]).find(x=>x.id===id);
+    if(!b) return;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/banners', { method:'PUT', headers, body: JSON.stringify({ id, active: !b.active }) });
+      const d = await r.json();
+      if(d && d.ok){ this.state.banners = d.banners; this.toast(b.active ? 'Bannière masquée du site.' : 'Bannière affichée sur le site.'); this.adminRefreshBanners(); }
+      else this.toast('Action impossible.');
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* ---------- SIMULATEUR DE CRÉDIT (annonces immobilier / véhicules) ---------- */
+
+  /* Partenaires de crédit de secours (si le serveur est injoignable) — miroir des défauts serveur */
+  FALLBACK_CREDIT: [
+    { id:'creditsn',   name:'Crédit Sénégal',   icon:'🏦', img:null, tagline:'Crédit immobilier et auto aux meilleurs taux, réponse en 48 h.',  rate:6.5, minAmount:500000,  maxAmount:50000000, maxMonths:84,  cta:'Demander un crédit',     link:'', c1:'#1565C0', c2:'#0B7A44', active:true },
+    { id:'microfin',   name:'MicroFin Afrique', icon:'💰', img:null, tagline:'Microcrédit rapide de 100 000 à 5 000 000 FCFA, sans garantie.', rate:12,  minAmount:100000,  maxAmount:5000000,  maxMonths:36,  cta:'Obtenir un financement', link:'', c1:'#FF8B00', c2:'#E2571B', active:true },
+    { id:'immocredit', name:'Immo Crédit Plus', icon:'🏠', img:null, tagline:"Financez votre logement dès 7 % par an, jusqu'à 120 mois.",      rate:7.2, minAmount:1000000, maxAmount:75000000, maxMonths:120, cta:'Simuler mon prêt',       link:'', c1:'#7B3FE4', c2:'#4A22B8', active:true }
+  ],
+
+  async loadCreditPartners(){
+    try{
+      const r = await fetch('/api/credit-partners', { cache:'no-store' });
+      const d = await r.json();
+      if(d && d.ok && Array.isArray(d.creditPartners) && d.creditPartners.length) this.state.creditPartners = d.creditPartners;
+    }catch(e){ /* hors ligne : valeurs de secours */ }
+    if(!this.state.creditPartners) this.state.creditPartners = this.FALLBACK_CREDIT.map(p=>({...p}));
+  },
+
+  /* ---------- IDENTITÉ DU SITE & PIED DE PAGE (réglages admin) ---------- */
+  FALLBACK_SITE: {
+    logoImg: null,
+    logoName: 'Airbubess',
+    footerAbout: '',
+    footerContact: '',
+    copyright: '© 2026 Airbubess — Prototype de démonstration. Toutes les données sont fictives.',
+    social: { facebook:'', x:'', instagram:'', youtube:'', linkedin:'', tiktok:'', whatsapp:'' },
+    videoBanner: { active:true, title:'Découvrez les nouvelles offres en vidéo', subtitle:'Visites, démonstrations et bons plans en vidéo sur YouTube', channels: [], videos: [] }
+  },
+
+  /* Icônes des réseaux sociaux du pied de page (SVG inline, couleur héritée) */
+  FOOTER_SOCIALS: [
+    { key:'facebook',  label:'Facebook',       svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M22 12.06C22 6.51 17.52 2 12 2S2 6.51 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.51 1.49-3.9 3.77-3.9 1.09 0 2.23.2 2.23.2v2.46h-1.26c-1.24 0-1.63.78-1.63 1.57v1.88h2.78l-.44 2.91h-2.34V22c4.78-.76 8.44-4.92 8.44-9.94Z"/></svg>` },
+    { key:'x',         label:'X (Twitter)',    svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18.9 2H22l-7.6 8.68L23 22h-6.9l-5.4-6.62L4.4 22H1.3l8.1-9.26L1 2h7.1l4.9 6.05L18.9 2Zm-1.2 18h1.7L7.4 3.9H5.6L17.7 20Z"/></svg>` },
+    { key:'instagram', label:'Instagram',      svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2.2c2.7 0 3 .01 4.12.06 1.12.05 1.88.23 2.55.49.69.27 1.28.63 1.86 1.21.58.58.94 1.17 1.21 1.86.26.67.44 1.43.49 2.55.05 1.12.06 1.42.06 4.12s-.01 3-.06 4.12c-.05 1.12-.23 1.88-.49 2.55-.27.69-.63 1.28-1.21 1.86-.58.58-1.17.94-1.86 1.21-.67.26-1.43.44-2.55.49-1.12.05-1.42.06-4.12.06s-3-.01-4.12-.06c-1.12-.05-1.88-.23-2.55-.49a5.15 5.15 0 0 1-1.86-1.21 5.15 5.15 0 0 1-1.21-1.86c-.26-.67-.44-1.43-.49-2.55C2.21 15 2.2 14.7 2.2 12s.01-3 .06-4.12c.05-1.12.23-1.88.49-2.55.27-.69.63-1.28 1.21-1.86A5.15 5.15 0 0 1 5.82 2.26c.67-.26 1.43-.44 2.55-.49C9.49 2.21 9.8 2.2 12 2.2Zm0 1.8c-2.66 0-2.97.01-4.02.06-.97.04-1.5.21-1.85.34-.46.18-.79.4-1.14.75-.35.35-.57.68-.75 1.14-.13.35-.3.88-.34 1.85C3.85 9.03 3.84 9.34 3.84 12s.01 2.97.06 4.02c.04.97.21 1.5.34 1.85.18.46.4.79.75 1.14.35.35.68.57 1.14.75.35.13.88.3 1.85.34 1.05.05 1.36.06 4.02.06s2.97-.01 4.02-.06c.97-.04 1.5-.21 1.85-.34.46-.18.79-.4 1.14-.75.35-.35.57-.68.75-1.14.13-.35.3-.88.34-1.85.05-1.05.06-1.36.06-4.02s-.01-2.97-.06-4.02c-.04-.97-.21-1.5-.34-1.85a3.03 3.03 0 0 0-.75-1.14 3.03 3.03 0 0 0-1.14-.75c-.35-.13-.88-.3-1.85-.34C14.97 4.01 14.66 4 12 4Zm0 3.05a4.95 4.95 0 1 1 0 9.9 4.95 4.95 0 0 1 0-9.9Zm0 1.8a3.15 3.15 0 1 0 0 6.3 3.15 3.15 0 0 0 0-6.3Zm5.15-2a1.16 1.16 0 1 1-2.32 0 1.16 1.16 0 0 1 2.32 0Z"/></svg>` },
+    { key:'youtube',   label:'YouTube',        svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M23.5 6.5s-.23-1.64-.94-2.36c-.9-.95-1.9-.95-2.36-1C17 2.8 12 2.8 12 2.8h-.01s-5 0-8.19.34c-.46.05-1.46.05-2.36 1C.73 4.86.5 6.5.5 6.5S.25 8.42.25 10.35v1.78c0 1.93.25 3.85.25 3.85s.23 1.64.94 2.36c.9.95 2.08.92 2.6 1.02C5.9 19.55 12 19.62 12 19.62s5 0 8.2-.34c.46-.05 1.46-.05 2.36-1 .71-.72.94-2.36.94-2.36s.25-1.92.25-3.85v-1.78c0-1.93-.25-3.85-.25-3.85ZM9.75 14.02V8.36l5.75 2.84-5.75 2.82Z"/></svg>` },
+    { key:'linkedin',  label:'LinkedIn',       svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20.45 20.45h-3.55v-5.57c0-1.33-.02-3.04-1.85-3.04-1.86 0-2.14 1.45-2.14 2.94v5.67H9.36V9h3.41v1.56h.05c.48-.9 1.64-1.85 3.37-1.85 3.6 0 4.27 2.37 4.27 5.45v6.29ZM5.34 7.43a2.06 2.06 0 1 1 0-4.12 2.06 2.06 0 0 1 0 4.12ZM7.12 20.45H3.56V9h3.56v11.45Z"/></svg>` },
+    { key:'tiktok',    label:'TikTok',         svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/></svg>` },
+    { key:'whatsapp',  label:'WhatsApp',       svg:`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413"/></svg>` }
+  ],
+
+  /* Charge les réglages du site (logo, nom, textes, réseaux sociaux) */
+  async loadSiteSettings(){
+    try{
+      const r = await fetch('/api/site-settings', { cache:'no-store' });
+      const d = await r.json();
+      if(d && d.ok && d.settings){
+        const s = d.settings;
+        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
+      }
+    }catch(e){ /* hors ligne : valeurs d'origine */ }
+    if(!this.state.siteSettings) this.state.siteSettings = JSON.parse(JSON.stringify(this.FALLBACK_SITE));
+    this.applySiteSettings();
+    // La bannière YouTube vit dans la page d'accueil (#app) : re-rendu si l'utilisateur y est déjà.
+    const h = location.hash.replace('#','');
+    if(h==='' || h.startsWith('home')) this.renderHome();
+  },
+
+  /* Logo effectivement affiché (personnalisé ou fichier d'origine) */
+  siteLogoSrc(){
+    const s = this.state.siteSettings;
+    return (s && s.logoImg) ? s.logoImg : (this.state.defaultLogoSrc || '/logo.png');
+  },
+  siteName(){
+    const s = this.state.siteSettings;
+    return (s && s.logoName) ? s.logoName : 'Airbubess';
+  },
+
+  /* Applique les réglages au shell statique : en-tête, assistante, pied de page */
+  applySiteSettings(){
+    const s = this.state.siteSettings || this.FALLBACK_SITE;
+    /* Sécurité : capture du logo d'origine si init() n'a pas pu le faire (src encore intact). */
+    if(!this.state.defaultLogoSrc){
+      const cur = document.querySelector('header.site-header .logo img');
+      if(cur && cur.src) this.state.defaultLogoSrc = cur.src;
+    }
+    const name = s.logoName || 'Airbubess';
+    const logoSrc = s.logoImg || this.state.defaultLogoSrc || '/logo.png';
+    // En-tête : logo image + nom du site
+    document.querySelectorAll('header.site-header .logo').forEach(a=>{
+      const img = a.querySelector('img');
+      if(img){ img.src = logoSrc; img.alt = name; }
+      const span = a.querySelector('span');
+      if(span) span.textContent = name;
+    });
+    // Assistante IA : bulle flottante + panneau + titre de marque
+    document.querySelectorAll('.ai-fab-logo, .ai-logo').forEach(img=>{ img.src = logoSrc; });
+    const aiBrand = document.querySelector('.ai-brand');
+    if(aiBrand) aiBrand.textContent = name;
+    document.title = name + ' — Petites annonces au Sénégal';
+    // Pied de page : marque, à propos, contact, copyright
+    const fb = document.getElementById('footerBrand');
+    if(fb) fb.textContent = name;
+    const fa = document.getElementById('footerAbout');
+    if(fa){
+      const about = (s.footerAbout||'').trim();
+      fa.textContent = about;
+      fa.style.display = about ? '' : 'none';
+    }
+    const fc = document.getElementById('footerContact');
+    if(fc){
+      const contact = (s.footerContact||'').trim();
+      fc.innerHTML = contact ? contact.split(/\n+/).map(l=>'<div>'+this.escapeHtml(l)+'</div>').join('') : '';
+      fc.style.display = contact ? '' : 'none';
+    }
+    const fcopy = document.getElementById('footerCopy');
+    if(fcopy) fcopy.textContent = s.copyright || '';
+    // Réseaux sociaux
+    const fs = document.getElementById('footerSocial');
+    if(fs) fs.innerHTML = this.footerSocialHTML(s);
+  },
+
+  /* Icônes sociales : seuls les réseaux dont l'URL est configurée sont affichés
+     et cliquables (nouvel onglet). Aucune URL configurée → les 5 icônes d'origine
+     restent affichées, inertes, comme dans le design initial. */
+  footerSocialHTML(s){
+    const soc = s.social || {};
+    const configured = this.FOOTER_SOCIALS.filter(n => (soc[n.key]||'').trim());
+    const icons = configured.length ? configured : this.FOOTER_SOCIALS.filter(n => ['facebook','x','instagram','youtube','linkedin'].indexOf(n.key) >= 0);
+    return icons.map(n=>{
+      const url = (soc[n.key]||'').trim();
+      const href = url ? `href="${this.escapeHtml(url)}" target="_blank" rel="noopener"` : 'href="#" onclick="return false;"';
+      return `<a ${href} class="social-icon-btn" aria-label="${n.label}" title="${n.label}">${n.svg}</a>`;
+    }).join('');
+  },
+
+  /* Bannière « chaînes YouTube » de la page d'accueil (contenu édité depuis l'admin).
+     Les vidéos (lien YouTube ou fichier téléversé) s'affichent en format vertical
+     Shorts 9:16 (1080 × 1920), sur 4 colonnes (2 sur mobile). La première démarre
+     automatiquement (son coupé) ; les autres se lancent au clic, avec le son. */
+  videoBannerHTML(){
+    const vb = (this.state.siteSettings && this.state.siteSettings.videoBanner) || this.FALLBACK_SITE.videoBanner;
+    if(!vb || vb.active===false) return '';
+    const ytSvg = (this.FOOTER_SOCIALS.find(n=>n.key==='youtube')||{}).svg || '';
+    const vids = (vb.videos||[]).filter(v=> (v.kind==='youtube'&&v.vid) || v.src);
+    let shorts = '';
+    if(vids.length){
+      shorts = `<div class="vb-shorts">${vids.map((v,i)=>this.vbShortHTML(v,i)).join('')}</div>`;
+    }
+    const chans = (vb.channels||[]).filter(c=>c.url);
+    let cards;
+    if(chans.length){
+      cards = chans.map(c=>`<a class="vb-channel" href="${this.escapeHtml(c.url)}" target="_blank" rel="noopener" title="${this.escapeHtml(c.name||'Chaîne YouTube')}">
+        ${c.img?`<img src="${c.img}" alt="">`:`<span class="vb-channel-ico">${ytSvg}</span>`}
+        <span><span class="vb-channel-name">${this.escapeHtml(c.name||'Chaîne YouTube')}</span><small>Voir la chaîne ↗</small></span>
+      </a>`).join('');
+    } else if(!vids.length){
+      const soc = (this.state.siteSettings && this.state.siteSettings.social) || {};
+      const u = (soc.youtube||'').trim();
+      cards = `<a class="vb-channel" ${u?`href="${this.escapeHtml(u)}" target="_blank" rel="noopener"`:'href="#" onclick="return false;"'}>
+        <span class="vb-channel-ico">${ytSvg}</span>
+        <span><span class="vb-channel-name">Retrouvez-nous sur YouTube</span><small>${u?"S'abonner ↗":'Bientôt disponible'}</small></span>
+      </a>`;
+    } else {
+      cards = '';
+    }
+    return `
+      <div class="video-banner">
+        <div class="vb-head">
+          <span class="vb-icon">${ytSvg}</span>
+          <div class="vb-titles">
+            <h3>${this.escapeHtml(vb.title||'Découvrez les nouvelles offres en vidéo')}</h3>
+            ${vb.subtitle?`<p>${this.escapeHtml(vb.subtitle)}</p>`:''}
+          </div>
+        </div>
+        ${shorts}
+        ${cards?`<div class="vb-channels">${cards}</div>`:''}
+      </div>`;
+  },
+
+  /* Extrait l'ID d'une vidéo YouTube depuis un lien (watch, youtu.be, shorts, embed, live) */
+  ytExtractId(u){
+    const s = String(u||'').trim();
+    if(!s) return '';
+    const m = s.match(/(?:youtube\.com\/(?:watch\?.*?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{6,20})/);
+    if(m) return m[1];
+    if(/^[A-Za-z0-9_-]{8,15}$/.test(s)) return s; /* ID déjà extrait collé directement */
+    return '';
+  },
+  ytThumbUrl(vid){ return 'https://i.ytimg.com/vi/'+encodeURIComponent(vid)+'/hqdefault.jpg'; },
+
+  /* Lecteur intégré d'une carte : iframe YouTube ou <video> pour un fichier téléversé.
+     auto=true → démarre immédiatement, son coupé (autorisé par les navigateurs). */
+  vbPlayerHTML(v, auto){
+    if(v.kind==='youtube' && v.vid){
+      const src = 'https://www.youtube.com/embed/'+encodeURIComponent(v.vid)+'?rel=0&playsinline=1&autoplay=1'+(auto?'&mute=1':'');
+      return `<iframe src="${src}" title="${this.escapeHtml(v.title||'Vidéo')}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+    }
+    if(v.src){
+      return `<video class="vb-video" src="${this.escapeHtml(v.src)}" controls playsinline preload="metadata"${auto?' autoplay muted loop':' autoplay'}></video>`;
+    }
+    return '';
+  },
+  /* Carte verticale 9:16 (format Shorts). i=0 → lecteur actif immédiatement (son coupé). */
+  vbShortHTML(v, i){
+    const t = this.escapeHtml(v.title||'Vidéo');
+    const kind = v.kind==='youtube'?'Shorts':'Vidéo';
+    const ytLink = (v.kind==='youtube'&&v.vid)
+      ? `<a class="vb-short-yt" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.vid)}" target="_blank" rel="noopener" title="Voir sur YouTube" onclick="event.stopPropagation()">YouTube ↗</a>` : '';
+    if(i===0){
+      return `<div class="vb-short playing" data-vb-short="${this.escapeHtml(v.id)}">${this.vbPlayerHTML(v, true)}<span class="vb-short-kind">${kind}</span><span class="vb-short-t">${t}</span></div>`;
+    }
+    const poster = (v.kind==='youtube'&&v.vid)
+      ? `<img src="${this.escapeHtml(v.thumb||this.ytThumbUrl(v.vid))}" alt="" loading="lazy">`
+      : v.src ? `<video src="${this.escapeHtml(v.src)}" muted preload="metadata"></video>` : '';
+    return `<button type="button" class="vb-short" data-vb-short="${this.escapeHtml(v.id)}" onclick="App.vbShortPlay('${this.escapeHtml(v.id)}')" title="${t}" aria-label="Lire la vidéo ${t}">
+      ${poster}
+      <span class="vb-short-play">▶</span>
+      <span class="vb-short-kind">${kind}</span>
+      ${ytLink}
+      <span class="vb-short-t">${t}</span>
+    </button>`;
+  },
+  /* Clic sur une carte : la vidéo se lance DANS la carte, avec le son */
+  vbShortPlay(id){
+    const vb = (this.state.siteSettings && this.state.siteSettings.videoBanner) || this.FALLBACK_SITE.videoBanner;
+    const v = ((vb&&vb.videos)||[]).find(x=>x.id===id);
+    const card = document.querySelector('.vb-short[data-vb-short="'+id+'"]');
+    if(!v || !card) return;
+    card.classList.add('playing');
+    card.innerHTML = this.vbPlayerHTML(v, false)+'<span class="vb-short-kind">'+(v.kind==='youtube'?'Shorts':'Vidéo')+'</span>';
+  },
+
+  creditPool(){ const l=this.state.creditPartners; return (l&&l.length)?l.filter(p=>p.active):[]; },
+  creditEligible(ad){ return !!ad && (ad.category==='immobilier' || ad.category==='vehicules'); },
+
+  creditMonthOptions(p){
+    const max = Math.max(6, Math.min(360, Math.round(Number(p.maxMonths)||60)));
+    const out=[];
+    for(let m=6; m<=max; m+=6) out.push(m);
+    if(!out.includes(max)) out.push(max);
+    return out;
+  },
+
+  /* Bloc simulateur injecté dans la colonne latérale du détail d'annonce */
+  creditSimHTML(ad){
+    const list = this.creditPool();
+    if(!list.length) return '';
+    const p = list[0];
+    const price = ad.gratuit ? 0 : Math.round(Number(ad.price)||0);
+    const montant = price >= 50000 ? price : 1000000;
+    const months = this.creditMonthOptions(p);
+    const defMonths = months.includes(24) ? 24 : months[months.length-1];
+    return `
+    <div class="credit-sim" id="creditSim">
+      <div class="cs-head"><span class="cs-title">🧮 Simulateur de crédit</span><span class="cs-sponsor">Sponsorisé</span></div>
+      <div class="cs-partners">${list.map((pp,i)=>`<button type="button" class="cs-partner ${i===0?'sel':''}" data-i="${i}" onclick="App.creditPickPartner(${i})">${pp.img?`<img src="${pp.img}" alt="">`:`<span class="cs-p-ico">${pp.icon||'🏦'}</span>`}<span>${this.escapeHtml(pp.name)}</span><b>${String(pp.rate).replace('.',',')}\u00a0%</b></button>`).join('')}</div>
+      <div class="form-row"><label>Montant du crédit (FCFA)</label><input type="number" id="cs_amount" min="10000" step="50000" value="${montant}" oninput="App.creditSimUpdate()"></div>
+      <div class="cs-grid2">
+        <div class="form-row"><label>Durée (mois)</label><select id="cs_months" onchange="App.creditSimUpdate()">${months.map(m=>`<option value="${m}" ${m===defMonths?'selected':''}>${m} mois</option>`).join('')}</select></div>
+        <div class="form-row"><label>Taux annuel (%)</label><input type="number" id="cs_rate" min="0" max="100" step="0.1" value="${p.rate}" oninput="App.creditSimUpdate()"></div>
+      </div>
+      <div class="cs-result" id="cs_result"></div>
+      <div class="cs-partner-line" id="cs_pline"></div>
+      <div id="cs_cta_wrap"></div>
+      <p class="cs-disclaimer">Simulation indicative — hors frais de dossier et assurance, sous réserve d'étude et d'acceptation par le partenaire. Le taux réel peut varier selon votre dossier.</p>
+    </div>`;
+  },
+
+  creditCurrentPartner(){
+    const sel = document.querySelector('#creditSim .cs-partner.sel');
+    const list = this.creditPool();
+    const i = sel ? (Number(sel.dataset.i)||0) : 0;
+    return list[i] || list[0] || null;
+  },
+
+  /* Sélection d'un partenaire dans le simulateur : taux, durées et montants adaptés */
+  creditPickPartner(i){
+    const list = this.creditPool();
+    const p = list[i];
+    if(!p) return;
+    document.querySelectorAll('#creditSim .cs-partner').forEach((b,idx)=>b.classList.toggle('sel', idx===i));
+    const monthsSel = document.getElementById('cs_months');
+    const rate = document.getElementById('cs_rate');
+    const amount = document.getElementById('cs_amount');
+    if(rate) rate.value = p.rate;
+    if(monthsSel){
+      const months = this.creditMonthOptions(p);
+      const cur = Number(monthsSel.value)||24;
+      const capped = Math.min(cur, months[months.length-1]);
+      const def = months.includes(capped) ? capped : (months.includes(24)?24:months[months.length-1]);
+      monthsSel.innerHTML = months.map(m=>`<option value="${m}" ${m===def?'selected':''}>${m} mois</option>`).join('');
+    }
+    if(amount && p.maxAmount){
+      const v = Number(amount.value)||0;
+      const clamped = Math.min(Math.max(v, p.minAmount||0), p.maxAmount);
+      amount.value = Math.max(0, Math.round(clamped));
+    }
+    this.creditSimUpdate();
+  },
+
+  /* Calcul de la mensualité : M = C·t / (1−(1+t)^−n), t = taux annuel/12 */
+  creditSimUpdate(){
+    const sim = document.getElementById('creditSim');
+    if(!sim) return;
+    const p = this.creditCurrentPartner();
+    const amount = Number((document.getElementById('cs_amount')||{}).value)||0;
+    const months = Number((document.getElementById('cs_months')||{}).value)||0;
+    const rate = Number((document.getElementById('cs_rate')||{}).value)||0;
+    const pline = document.getElementById('cs_pline');
+    const wrap = document.getElementById('cs_cta_wrap');
+    const res = document.getElementById('cs_result');
+    if(pline && p){
+      pline.innerHTML = `${p.img?`<img class="cs-pline-logo" src="${p.img}" alt="">`:`<span class="cs-p-ico">${p.icon||'🏦'}</span>`} Offre de <b>${this.escapeHtml(p.name)}</b>${p.tagline?` — ${this.escapeHtml(p.tagline)}`:''}<span class="cs-pline-range">${this.fmtPrice(p.minAmount)} à ${this.fmtPrice(p.maxAmount)} · jusqu'à ${p.maxMonths} mois</span>`;
+    }
+    if(wrap && p){
+      wrap.innerHTML = p.link
+        ? `<a class="cs-cta" href="${this.escapeHtml(p.link)}" target="_blank" rel="noopener">${this.escapeHtml(p.cta||'Demander ce crédit')} ↗</a>`
+        : `<button type="button" class="cs-cta" onclick="App.toast('Contactez « ${this.escapeHtml(p.name)} » — coordonnées à préciser par l\\'administrateur.')">${this.escapeHtml(p.cta||'Demander ce crédit')}</button>`;
+    }
+    if(!res) return;
+    if(amount<=0 || months<=0){
+      res.innerHTML = `<div><div class="cs-sub">Mensualité estimée</div><div class="cs-mens">—</div></div><div class="cs-detail">Renseignez un montant et une durée valides.</div>`;
+      return;
+    }
+    const t = rate/100/12;
+    const mensualite = t>0 ? (amount*t)/(1-Math.pow(1+t,-months)) : amount/months;
+    const total = mensualite*months;
+    const interets = total-amount;
+    res.innerHTML = `
+      <div><div class="cs-sub">Mensualité estimée</div><div class="cs-mens">${new Intl.NumberFormat('fr-FR').format(Math.round(mensualite))} FCFA<span class="cs-sub">/mois</span></div></div>
+      <div class="cs-detail">Montant emprunté : <b>${this.fmtPrice(amount)}</b><br>Total remboursé : <b>${this.fmtPrice(Math.round(total))}</b><br>Dont intérêts : <b>${this.fmtPrice(Math.round(interets))}</b> sur ${months} mois</div>`;
+  },
+
+  /* ---------- ADMIN : PARTENAIRES DU SIMULATEUR DE CRÉDIT ---------- */
+
+  cpEmojiHTML(){
+    return `<div class="bn-swatches bn-emojis" id="cpEmojiPick"><button type="button" class="bn-swatch bn-emoji bn-noicon" data-emoji="" title="Aucune icône — ne pas afficher d'emoji" onclick="App.cpSetEmoji('')">🚫</button>${this.BN_EMOJIS.map(e=>
+      `<button type="button" class="bn-swatch bn-emoji" data-emoji="${e}" title="Utiliser ${e}" onclick="App.cpSetEmoji('${e}')">${e}</button>`
+    ).join('')}</div>`;
+  },
+  cpSetEmoji(e){
+    const input = document.getElementById('cp_icon');
+    if(input) input.value = e;
+    this.cpMarkEmoji();
+  },
+  cpMarkEmoji(){
+    const input = document.getElementById('cp_icon');
+    if(!input) return;
+    const val = (input.value||'').trim();
+    document.querySelectorAll('#cpEmojiPick .bn-emoji').forEach(btn=>btn.classList.toggle('sel', btn.dataset.emoji===val));
+  },
+  cpPreviewUpdate(){
+    const c1 = (document.getElementById('cp_c1')?.value || '#1565C0').toLowerCase();
+    const c2 = (document.getElementById('cp_c2')?.value || '#0B7A44').toLowerCase();
+    const pv = document.getElementById('cpGradPreview');
+    if(pv) pv.style.background = `linear-gradient(120deg,${c1},${c2})`;
+    document.querySelectorAll('.bn-swatches[data-input="cp_c1"] .bn-swatch').forEach(b=>b.classList.toggle('sel', b.dataset.hex.toLowerCase()===c1));
+    document.querySelectorAll('.bn-swatches[data-input="cp_c2"] .bn-swatch').forEach(b=>b.classList.toggle('sel', b.dataset.hex.toLowerCase()===c2));
+  },
+
+  adminCreditHTML(){
+    const list = this.state.creditPartners || this.FALLBACK_CREDIT;
+    const editing = this.state.cpEditorId;
+    const isNew = editing==='new';
+    const b = editing && !isNew ? (list.find(x=>x.id===editing)||{}) : {};
+    const imgPreview = this.state.cpImgDraft || (editing && !isNew ? (b.img||'') : '');
+    const editor = editing ? `
+      <div class="detail-card" style="margin:12px 0 18px;">
+        <h3 style="margin-top:0;">${isNew?'➕ Nouveau partenaire de crédit':'✏️ Modifier le partenaire'}</h3>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Nom du partenaire *</label><input type="text" id="cp_name" maxlength="40" value="${this.escapeHtml(b.name||'')}" placeholder="ex : MicroFin Afrique"></div>
+          <div class="form-row"><label>Icône (emoji — liste, saisie libre ou 🚫 aucune)</label><input type="text" id="cp_icon" maxlength="8" value="${this.escapeHtml(b.icon||'')}" placeholder="ex : 🏦" oninput="App.cpMarkEmoji()">${this.cpEmojiHTML()}</div>
+        </div>
+        <div class="form-row"><label>Accroche commerciale (affichée dans le simulateur)</label><input type="text" id="cp_tagline" maxlength="160" value="${this.escapeHtml(b.tagline||'')}" placeholder="ex : Crédit auto dès 6,5 %, réponse en 48 h"></div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Taux annuel (%)</label><input type="number" id="cp_rate" min="0" max="100" step="0.1" value="${b.rate!==undefined?b.rate:6.5}"></div>
+          <div class="form-row"><label>Durée maximum (mois)</label><input type="number" id="cp_maxmonths" min="1" max="360" step="1" value="${b.maxMonths!==undefined?b.maxMonths:60}"></div>
+          <div class="form-row"><label>Montant minimum (FCFA)</label><input type="number" id="cp_min" min="0" step="50000" value="${b.minAmount!==undefined?b.minAmount:100000}"></div>
+          <div class="form-row"><label>Montant maximum (FCFA)</label><input type="number" id="cp_max" min="0" step="500000" value="${b.maxAmount!==undefined?b.maxAmount:50000000}"></div>
+        </div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Texte du bouton</label><input type="text" id="cp_cta" maxlength="30" value="${this.escapeHtml(b.cta||'')}" placeholder="ex : Demander un crédit"></div>
+          <div class="form-row"><label>Lien du partenaire (https:// — facultatif)</label><input type="url" id="cp_link" value="${this.escapeHtml(b.link||'')}" placeholder="https://partenaire.sn"></div>
+        </div>
+        <div class="adm-form-grid">
+          <div class="form-row"><label>Couleur 1 (marque)</label><input type="color" id="cp_c1" value="${this.escapeHtml(b.c1||'#1565C0')}" oninput="App.cpPreviewUpdate()">${this.bnSwatchesHTML('cp_c1')}</div>
+          <div class="form-row"><label>Couleur 2</label><input type="color" id="cp_c2" value="${this.escapeHtml(b.c2||'#0B7A44')}" oninput="App.cpPreviewUpdate()">${this.bnSwatchesHTML('cp_c2')}</div>
+        </div>
+        <div class="form-row"><label>Aperçu de la marque (temps réel)</label><div class="bn-grad-preview" id="cpGradPreview" style="background:linear-gradient(120deg,${this.escapeHtml(b.c1||'#1565C0')},${this.escapeHtml(b.c2||'#0B7A44')})">Couleurs du partenaire</div></div>
+        <div class="form-row"><label>Logo du partenaire (facultatif — remplace l'emoji)</label>
+          <input type="file" accept="image/*" onchange="App.adminCreditPick(this)">
+          <img id="cpImgPreview" src="${this.escapeHtml(imgPreview)}" class="adm-img-preview" style="${imgPreview?'':'display:none;'}" alt="">
+          <div style="margin-top:6px;"><button class="btn-secondary" onclick="App.adminCreditRemoveImg()">Retirer le logo</button></div>
+        </div>
+        <div class="mod-actions" style="margin-top:14px;">
+          <button class="btn-primary" onclick="App.adminCreditSave()">💾 Enregistrer</button>
+          <button class="btn-secondary" onclick="App.adminCreditCancel()">Annuler</button>
+        </div>
+      </div>` : '';
+
+    const rows = list.map((p,i)=>`
+      <div class="adm-banner-item ${p.active?'':'is-off'}">
+        <div class="adm-banner-preview" style="background:linear-gradient(120deg,${this.escapeHtml(p.c1||'#1565C0')},${this.escapeHtml(p.c2||'#0B7A44')})">${p.img?`<img src="${p.img}" alt="">`:(p.icon||'🏦')}</div>
+        <div class="adm-banner-meta">
+          <div class="adm-banner-name">${this.escapeHtml(p.name)}
+            <span class="slot-pill rate">${String(p.rate).replace('.',',')}\u00a0% / an</span>
+            <span class="slot-pill media">jusqu'à ${p.maxMonths} mois</span>
+            ${p.active?'<span class="state-pill on">Actif</span>':'<span class="state-pill off">Inactif</span>'}
+          </div>
+          <div class="adm-banner-tag">${this.escapeHtml(p.tagline||'')}</div>
+          <div class="adm-banner-link">💰 ${this.fmtPrice(p.minAmount)} → ${this.fmtPrice(p.maxAmount)}${p.link?` · 🔗 ${this.escapeHtml(p.link)}`:''}</div>
+        </div>
+        <div class="adm-banner-actions">
+          <button title="Monter" ${i===0?'disabled':''} onclick="App.adminCreditMove('${p.id}',-1)">↑</button>
+          <button title="Descendre" ${i===list.length-1?'disabled':''} onclick="App.adminCreditMove('${p.id}',1)">↓</button>
+          <button title="${p.active?'Désactiver (retiré du simulateur)':'Activer'}" onclick="App.adminCreditToggle('${p.id}')">${p.active?'⏸ Désactiver':'▶ Activer'}</button>
+          <button onclick="App.adminCreditEdit('${p.id}')">✏️ Modifier</button>
+          <button class="reject" onclick="App.adminCreditDelete('${p.id}')">🗑 Supprimer</button>
+        </div>
+      </div>`).join('');
+
+    return `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <h3 style="margin:0;">🏦 Partenaires du simulateur de crédit</h3>
+        <button class="btn-primary" onclick="App.adminCreditEdit('new')">➕ Ajouter un partenaire</button>
+      </div>
+      <p style="color:var(--text-muted);font-size:12.5px;">Ces partenaires s'affichent en sponsors dans le simulateur de crédit des annonces <b>Immobilier</b> et <b>Véhicules</b>. Le premier partenaire actif de la liste est sélectionné par défaut ; les visiteurs peuvent changer de partenaire directement dans le simulateur.</p>
+      ${editor}
+      ${rows || '<div class="empty-state"><p>Aucun partenaire de crédit. Ajoutez-en un pour activer le simulateur.</p></div>'}`;
+  },
+
+  adminCreditEdit(id){
+    this.state.cpEditorId = id;
+    if(id && id!=='new'){
+      const list = this.state.creditPartners || this.FALLBACK_CREDIT;
+      const b = list.find(x=>x.id===id) || {};
+      this.state.cpImgDraft = b.img || null;
+    } else this.state.cpImgDraft = null;
+    this.renderAdmin('credit');
+    this.cpMarkEmoji();
+    this.cpPreviewUpdate();
+  },
+  adminCreditCancel(){
+    this.state.cpEditorId = null;
+    this.state.cpImgDraft = null;
+    this.renderAdmin('credit');
+  },
+  adminCreditPick(input){
+    const f = input.files && input.files[0];
+    if(!f) return;
+    if(!f.type.startsWith('image/')){ this.toast('Choisissez une image (PNG, JPG…).'); return; }
+    if(f.size > 660_000){ this.toast('Image trop lourde (max ~650 Ko).'); return; }
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      this.state.cpImgDraft = String(reader.result);
+      const pv = document.getElementById('cpImgPreview');
+      if(pv){ pv.src=this.state.cpImgDraft; pv.style.display=''; }
+      this.toast('Logo prêt — cliquez sur Enregistrer.');
+    };
+    reader.readAsDataURL(f);
+  },
+  adminCreditRemoveImg(){
+    this.state.cpImgDraft = '';
+    const pv = document.getElementById('cpImgPreview');
+    if(pv){ pv.src=''; pv.style.display='none'; }
+  },
+  async adminCreditSave(){
+    const name = (document.getElementById('cp_name')?.value||'').trim();
+    if(!name){ this.toast('Le nom du partenaire est obligatoire.'); return; }
+    const body = {
+      name,
+      icon: (document.getElementById('cp_icon')?.value||'').trim(),
+      tagline: (document.getElementById('cp_tagline')?.value||'').trim(),
+      rate: Number(document.getElementById('cp_rate')?.value)||0,
+      maxMonths: parseInt(document.getElementById('cp_maxmonths')?.value,10)||60,
+      minAmount: parseInt(document.getElementById('cp_min')?.value,10)||0,
+      maxAmount: parseInt(document.getElementById('cp_max')?.value,10)||0,
+      cta: (document.getElementById('cp_cta')?.value||'').trim()||'Demander un crédit',
+      link: (document.getElementById('cp_link')?.value||'').trim(),
+      c1: document.getElementById('cp_c1')?.value||'#1565C0',
+      c2: document.getElementById('cp_c2')?.value||'#0B7A44'
+    };
+    if(this.state.cpImgDraft!==null) body.img = this.state.cpImgDraft==='' ? null : this.state.cpImgDraft;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    const isEdit = this.state.cpEditorId && this.state.cpEditorId!=='new';
+    try{
+      const r = await fetch('/api/credit-partners', {
+        method: isEdit?'PUT':'POST', headers,
+        body: JSON.stringify(isEdit?{...body, id:this.state.cpEditorId}:body)
+      });
+      const d = await r.json();
+      if(d && d.ok){
+        this.state.creditPartners = d.creditPartners;
+        this.state.cpEditorId = null;
+        this.state.cpImgDraft = null;
+        this.toast(isEdit?'Partenaire mis à jour ✅':'Partenaire ajouté ✅');
+        this.renderAdmin('credit');
+      } else {
+        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+  async adminCreditToggle(id){
+    const b = (this.state.creditPartners||[]).find(x=>x.id===id);
+    if(!b) return;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/credit-partners', { method:'PUT', headers, body: JSON.stringify({ id, active: !b.active }) });
+      const d = await r.json();
+      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.toast(b.active?'Partenaire désactivé — retiré du simulateur.':'Partenaire activé.'); this.renderAdmin('credit'); }
+      else this.toast('Action impossible.');
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+  async adminCreditDelete(id){
+    const b = (this.state.creditPartners||[]).find(x=>x.id===id);
+    if(!confirm(`Supprimer le partenaire « ${b?b.name:'?'} » ?`)) return;
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/credit-partners?id='+encodeURIComponent(id), { method:'DELETE', headers });
+      const d = await r.json();
+      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.toast('Partenaire supprimé.'); this.renderAdmin('credit'); }
+      else this.toast('Suppression impossible.');
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+  async adminCreditMove(id, dir){
+    const list = this.state.creditPartners || [];
+    const i = list.findIndex(b=>b.id===id);
+    const j = i+dir;
+    if(i<0 || j<0 || j>=list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    try{
+      const r = await fetch('/api/credit-partners', { method:'PATCH', headers, body: JSON.stringify({ order: list.map(b=>b.id) }) });
+      const d = await r.json();
+      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.renderAdmin('credit'); }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* ---------- ADMIN : ONGLET SITE & FOOTER ---------- */
+  adminSiteHTML(){
+    const s = this.state.siteSettings || this.FALLBACK_SITE;
+    const draft = this.state.siteLogoDraft;
+    const logoSrc = (draft !== null && draft !== undefined) ? (draft || '/logo.png') : (s.logoImg || '/logo.png');
+    const socialRows = this.FOOTER_SOCIALS.map(n=>`
+          <div class="form-row"><label>${n.label}</label><input type="url" id="ss_soc_${n.key}" value="${this.escapeHtml((s.social||{})[n.key]||'')}" placeholder="https://www.${n.key==='x'?'x.com':n.key+'.com'}/votre-page" autocomplete="off" spellcheck="false"></div>`).join('');
+    return `
+      <h3 style="margin-top:0;">🎨 Identité du site & pied de page</h3>
+      <p style="color:var(--text-muted);font-size:12.5px;">Personnalisez le logo, le nom du site, les textes du pied de page et les liens de vos réseaux sociaux. Après enregistrement, les changements s'appliquent immédiatement sur tout le site.</p>
+      <div class="detail-card">
+        <h4 style="margin:0 0 10px;">🖼️ Logo & nom du site</h4>
+        <div class="form-row"><label>Nom du site (à côté du logo, en pied de page, dans l'onglet du navigateur et l'assistante)</label><input type="text" id="ss_logoName" maxlength="40" value="${this.escapeHtml(s.logoName||'')}" placeholder="Airbubess"></div>
+        <div class="form-row"><label>Logo du site (facultatif — image carrée recommandée, PNG/JPG, max ~900 Ko)</label>
+          <div class="ss-logo-row">
+            <img id="ssLogoPreview" src="${this.escapeHtml(logoSrc)}" class="ss-logo-preview" alt="Logo actuel">
+            <div>
+              <input type="file" accept="image/*" onchange="App.adminSitePick(this)">
+              <div style="margin-top:6px;"><button class="btn-secondary" onclick="App.adminSiteRemoveLogo()">↩ Revenir au logo d'origine</button></div>
+            </div>
+          </div>
+        </div>
+        <h4 style="margin:18px 0 10px;">📝 Textes du pied de page</h4>
+        <div class="form-row"><label>Texte « à propos » (affiché sous le nom du site, 1re colonne du pied de page)</label><textarea id="ss_about" rows="3" maxlength="600" placeholder="ex : Airbubess est la plateforme de petites annonces qui connecte vendeurs et acheteurs partout au Sénégal…">${this.escapeHtml(s.footerAbout||'')}</textarea></div>
+        <div class="form-row"><label>Contact (une ligne par coordonnée)</label><textarea id="ss_contact" rows="2" maxlength="300" placeholder="Téléphone : +221 77 000 00 00&#10;Email : contact@airbubess.sn">${this.escapeHtml(s.footerContact||'')}</textarea></div>
+        <div class="form-row"><label>Ligne de copyright (tout en bas du site)</label><input type="text" id="ss_copyright" maxlength="160" value="${this.escapeHtml(s.copyright||'')}" placeholder="© 2026 …"></div>
+        <h4 style="margin:18px 0 4px;">🔗 Réseaux sociaux</h4>
+        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Renseignez l'URL d'un réseau pour activer son icône (ouverture dans un nouvel onglet). Sans aucune URL, les 5 icônes d'origine restent affichées à l'identique.</p>
+        ${socialRows}
+        <div class="mod-actions" style="margin-top:14px;">
+          <button class="btn-primary" onclick="App.adminSiteSave()">💾 Enregistrer</button>
+        </div>
+      </div>`;
+  },
+  adminSitePick(input){
+    const f = input.files && input.files[0];
+    if(!f) return;
+    if(!f.type.startsWith('image/')){ this.toast('Choisissez une image (PNG, JPG…).'); return; }
+    if(f.size > 900_000){ this.toast('Image trop lourde (max ~900 Ko).'); return; }
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      this.state.siteLogoDraft = String(reader.result);
+      const pv = document.getElementById('ssLogoPreview');
+      if(pv) pv.src = this.state.siteLogoDraft;
+      this.toast('Logo prêt — cliquez sur Enregistrer.');
+    };
+    reader.readAsDataURL(f);
+  },
+  adminSiteRemoveLogo(){
+    this.state.siteLogoDraft = '';
+    const pv = document.getElementById('ssLogoPreview');
+    if(pv) pv.src = '/logo.png';
+  },
+  async adminSiteSave(){
+    const body = {
+      logoName: (document.getElementById('ss_logoName')?.value||'').trim() || 'Airbubess',
+      footerAbout: (document.getElementById('ss_about')?.value||'').trim(),
+      footerContact: (document.getElementById('ss_contact')?.value||'').trim(),
+      copyright: (document.getElementById('ss_copyright')?.value||'').trim(),
+      social: {}
+    };
+    this.FOOTER_SOCIALS.forEach(n=>{
+      body.social[n.key] = (document.getElementById('ss_soc_'+n.key)?.value||'').trim();
+    });
+    if(this.state.siteLogoDraft !== null && this.state.siteLogoDraft !== undefined){
+      body.logoImg = this.state.siteLogoDraft === '' ? null : this.state.siteLogoDraft;
+    }
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    try{
+      const r = await fetch('/api/site-settings', { method:'PUT', headers, body: JSON.stringify(body) });
+      const d = await r.json();
+      if(d && d.ok){
+        const s = d.settings;
+        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
+        this.state.siteLogoDraft = null;
+        this.applySiteSettings();
+        this.toast('Site mis à jour ✅');
+        this.renderAdmin('site');
+      } else {
+        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* ---------- ADMIN : BANNIÈRE CHAÎNES YOUTUBE ---------- */
+  ytDraftInit(){
+    if(this.state.ytDraft) return;
+    const vb = (this.state.siteSettings && this.state.siteSettings.videoBanner) || this.FALLBACK_SITE.videoBanner;
+    this.state.ytDraft = {
+      active: vb.active!==false,
+      title: vb.title||'',
+      subtitle: vb.subtitle||'',
+      channels: (vb.channels||[]).map(c=>({ ...c })),
+      videos: (vb.videos||[]).map(v=>({ ...v }))
+    };
+  },
+  /* Relit les champs du DOM dans le brouillon (avant toute action qui re-rend l'onglet) */
+  ytCollect(){
+    const d = this.state.ytDraft;
+    if(!d) return d;
+    const act = document.getElementById('yt_active');
+    if(act) d.active = act.checked;
+    const t = document.getElementById('yt_title');
+    if(t) d.title = t.value.trim();
+    const st = document.getElementById('yt_subtitle');
+    if(st) d.subtitle = st.value.trim();
+    document.querySelectorAll('.yt-row').forEach(row=>{
+      const id = row.getAttribute('data-yt-id');
+      const c = d.channels.find(x=>x.id===id);
+      if(!c) return;
+      const n = row.querySelector('.yt-name');
+      if(n) c.name = n.value.trim();
+      const u = row.querySelector('.yt-url');
+      if(u) c.url = u.value.trim();
+    });
+    if(!Array.isArray(d.videos)) d.videos = [];
+    document.querySelectorAll('.ytv-row').forEach(row=>{
+      const id = row.getAttribute('data-ytv-id');
+      const v = d.videos.find(x=>x.id===id);
+      if(!v) return;
+      const t = row.querySelector('.ytv-title');
+      if(t) v.title = t.value.trim();
+    });
+    return d;
+  },
+  adminYouTubeHTML(){
+    this.ytDraftInit();
+    const d = this.state.ytDraft;
+    const rows = d.channels.map(c=>`
+        <div class="yt-row" data-yt-id="${this.escapeHtml(c.id)}">
+          ${c.img?`<img class="yt-thumb" src="${c.img}" alt="">`:`<span class="yt-thumb-ph">📺</span>`}
+          <div class="yt-fields">
+            <input type="text" class="yt-name" maxlength="60" placeholder="Nom de la chaîne (ex : Airbubess TV)" value="${this.escapeHtml(c.name||'')}">
+            <input type="url" class="yt-url" maxlength="300" placeholder="https://www.youtube.com/@votre-chaine" value="${this.escapeHtml(c.url||'')}" spellcheck="false">
+            <div class="yt-file-row">
+              <input type="file" accept="image/*" onchange="App.adminYtPickImg('${this.escapeHtml(c.id)}', this)">
+              ${c.img?`<button type="button" class="btn-secondary" onclick="App.adminYtRemoveImg('${this.escapeHtml(c.id)}')">Retirer l'image</button>`:`<span style="color:var(--text-muted);font-size:11.5px;">Logo de la chaîne (facultatif, max ~900 Ko)</span>`}
+            </div>
+          </div>
+          <div class="yt-actions">
+            <button type="button" title="Monter" onclick="App.adminYtMove('${this.escapeHtml(c.id)}',-1)">↑</button>
+            <button type="button" title="Descendre" onclick="App.adminYtMove('${this.escapeHtml(c.id)}',1)">↓</button>
+            <button type="button" class="reject" title="Supprimer" onclick="App.adminYtRemove('${this.escapeHtml(c.id)}')">✕</button>
+          </div>
+        </div>`).join('');
+    const vrows = d.videos.map(v=>`
+        <div class="ytv-row" data-ytv-id="${this.escapeHtml(v.id)}">
+          ${v.kind==='youtube'&&v.vid
+            ?`<img class="ytv-thumb" src="${this.escapeHtml(v.thumb||this.ytThumbUrl(v.vid))}" alt="">`
+            :v.src?`<video class="ytv-thumb" src="${this.escapeHtml(v.src)}" muted preload="metadata"></video>`
+            :`<span class="ytv-thumb-ph">🎬</span>`}
+          <div class="ytv-fields">
+            <input type="text" class="ytv-title" maxlength="120" placeholder="Titre de la vidéo" value="${this.escapeHtml(v.title||'')}">
+            <small>${v.kind==='youtube'?('🔗 YouTube — '+this.escapeHtml(v.vid)):('📁 Fichier téléversé — '+this.escapeHtml((v.src||'').split('/').pop()||''))}</small>
+          </div>
+          <div class="yt-actions">
+            <button type="button" title="Monter" onclick="App.adminYtVideoMove('${this.escapeHtml(v.id)}',-1)">↑</button>
+            <button type="button" title="Descendre" onclick="App.adminYtVideoMove('${this.escapeHtml(v.id)}',1)">↓</button>
+            <button type="button" class="reject" title="Supprimer" onclick="App.adminYtVideoRemove('${this.escapeHtml(v.id)}')">✕</button>
+          </div>
+        </div>`).join('');
+    return `
+      <h3 style="margin-top:0;">▶️ Bannière Vidéos & Chaîne YouTube</h3>
+      <p style="color:var(--text-muted);font-size:12.5px;">Cette bannière s'affiche en bas de la page d'accueil, en dessous de toutes les annonces. Vos vidéos (lien YouTube ou fichier téléversé) s'affichent en format vertical Shorts 9:16 (1080 × 1920 px), sur 4 colonnes — 2 sur mobile — et se lisent directement dans la bannière. Vous pouvez aussi référencer vos chaînes YouTube sous forme de cartes cliquables.</p>
+      <div class="detail-card">
+        <div class="form-row">
+          <label class="checkbox-row" style="display:flex;align-items:center;gap:8px;font-weight:700;"><input type="checkbox" id="yt_active" ${d.active?'checked':''}> Afficher la bannière YouTube sur la page d'accueil</label>
+        </div>
+        <div class="form-row"><label>Titre principal</label><input type="text" id="yt_title" maxlength="120" value="${this.escapeHtml(d.title)}" placeholder="Découvrez les nouvelles offres en vidéo"></div>
+        <div class="form-row"><label>Sous-titre (facultatif)</label><input type="text" id="yt_subtitle" maxlength="200" value="${this.escapeHtml(d.subtitle)}" placeholder="ex : Visites, démonstrations et bons plans en vidéo"></div>
+        <h4 style="margin:18px 0 8px;">🎬 Vidéos de la bannière (${d.videos.length}/24)</h4>
+        <p style="color:var(--text-muted);font-size:12px;margin:0 0 10px;">Lien YouTube (watch, youtu.be, <b>shorts</b>…) ou fichier téléversé (MP4, WebM, OGG, MOV — max 60 Mo). Format optimal : vidéo verticale 9:16 (Shorts, 1080 × 1920 px). La première vidéo de la liste démarre automatiquement (son coupé) ; les autres se lancent au clic, avec le son.</p>
+        <div class="ytv-add">
+          <div class="ytv-add-row">
+            <input type="url" id="ytv_link" maxlength="300" placeholder="Lien YouTube ou Shorts (ex : https://www.youtube.com/shorts/…)" spellcheck="false">
+            <input type="text" id="ytv_link_title" maxlength="120" placeholder="Titre (facultatif)">
+            <button type="button" class="btn-secondary" onclick="App.adminYtVideoAddLink()">＋ Ajouter le lien</button>
+          </div>
+          <div class="ytv-add-row">
+            <input type="file" id="ytv_file" accept="video/*">
+            <input type="text" id="ytv_up_title" maxlength="120" placeholder="Titre (facultatif)">
+            <button type="button" class="btn-secondary" id="ytv_up_btn" onclick="App.adminYtVideoUpload()">⬆ Téléverser</button>
+          </div>
+          <div id="ytv_status" style="font-size:12px;color:var(--text-muted);min-height:16px;"></div>
+        </div>
+        ${vrows || '<p style="color:var(--text-muted);font-size:12.5px;margin:0 0 6px;">Aucune vidéo pour le moment — ajoutez un lien YouTube ou téléversez un fichier.</p>'}
+        <h4 style="margin:18px 0 8px;">📺 Chaînes (${d.channels.length}/12)</h4>
+        ${rows || '<p style="color:var(--text-muted);font-size:12.5px;margin:0 0 6px;">Aucune chaîne pour le moment — cliquez sur « Ajouter une chaîne ». Sans chaîne, la bannière affiche une carte unique « Retrouvez-nous sur YouTube » (lien du pied de page si renseigné).</p>'}
+        <div class="mod-actions" style="margin-top:14px;flex-wrap:wrap;gap:10px;">
+          <button class="btn-secondary" onclick="App.adminYtAddChannel()">➕ Ajouter une chaîne</button>
+          <button class="btn-primary" onclick="App.adminYtSave()">💾 Enregistrer</button>
+        </div>
+      </div>`;
+  },
+  adminYtAddChannel(){
+    this.ytDraftInit();
+    this.ytCollect();
+    if(this.state.ytDraft.channels.length>=12){ this.toast('Maximum 12 chaînes.'); return; }
+    this.state.ytDraft.channels.push({ id:'yt_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), name:'', url:'', img:null });
+    this.renderAdmin('youtube');
+  },
+  adminYtRemove(id){
+    if(!this.state.ytDraft) return;
+    this.ytCollect();
+    this.state.ytDraft.channels = this.state.ytDraft.channels.filter(c=>c.id!==id);
+    this.renderAdmin('youtube');
+  },
+  adminYtMove(id, dir){
+    const d = this.state.ytDraft;
+    if(!d) return;
+    this.ytCollect();
+    const i = d.channels.findIndex(c=>c.id===id);
+    const j = i+dir;
+    if(i<0 || j<0 || j>=d.channels.length) return;
+    [d.channels[i], d.channels[j]] = [d.channels[j], d.channels[i]];
+    this.renderAdmin('youtube');
+  },
+  adminYtPickImg(id, input){
+    const f = input.files && input.files[0];
+    if(!f) return;
+    if(!f.type.startsWith('image/')){ this.toast('Choisissez une image (PNG, JPG…).'); return; }
+    if(f.size > 900_000){ this.toast('Image trop lourde (max ~900 Ko).'); return; }
+    const reader = new FileReader();
+    reader.onload = ()=>{
+      this.ytCollect();
+      const c = ((this.state.ytDraft||{}).channels||[]).find(x=>x.id===id);
+      if(!c) return;
+      c.img = String(reader.result);
+      this.toast('Image prête — cliquez sur Enregistrer.');
+      this.renderAdmin('youtube');
+    };
+    reader.readAsDataURL(f);
+  },
+  adminYtRemoveImg(id){
+    if(!this.state.ytDraft) return;
+    this.ytCollect();
+    const c = this.state.ytDraft.channels.find(x=>x.id===id);
+    if(c){ c.img = null; this.renderAdmin('youtube'); }
+  },
+
+  /* ---------- ADMIN : VIDÉOS DE LA BANNIÈRE (liens YouTube + fichiers) ---------- */
+  adminYtVideoAddLink(){
+    this.ytDraftInit();
+    this.ytCollect();
+    const d = this.state.ytDraft;
+    const li = document.getElementById('ytv_link');
+    const ti = document.getElementById('ytv_link_title');
+    const vid = this.ytExtractId(li ? li.value : '');
+    if(!vid){ this.toast('Lien YouTube invalide — ex : https://www.youtube.com/watch?v=XXXXXXXXXXX'); return; }
+    if(d.videos.length>=24){ this.toast('Maximum 24 vidéos.'); return; }
+    d.videos.push({ id:'ytv_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), title:(ti&&ti.value.trim())||'Vidéo YouTube', kind:'youtube', vid, src:'', thumb:this.ytThumbUrl(vid) });
+    this.renderAdmin('youtube');
+  },
+  adminYtVideoUpload(){
+    const fi = document.getElementById('ytv_file');
+    const ti = document.getElementById('ytv_up_title');
+    const f = fi && fi.files && fi.files[0];
+    if(!f){ this.toast("Choisissez d'abord un fichier vidéo."); return; }
+    if(!f.type.startsWith('video/') && !/\.(mp4|webm|ogg|ogv|mov|m4v)$/i.test(f.name)){ this.toast('Format non pris en charge (MP4, WebM, OGG, MOV).'); return; }
+    if(f.size > 60*1024*1024){ this.toast('Vidéo trop lourde (max 60 Mo).'); return; }
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    const title = (ti&&ti.value.trim()) || f.name.replace(/\.[^.]+$/,'');
+    const fd = new FormData(); fd.append('file', f);
+    const btn = document.getElementById('ytv_up_btn');
+    const st = document.getElementById('ytv_status');
+    if(btn){ btn.disabled = true; btn.textContent = '⏳ 0 %'; }
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/upload-video');
+    /* Uniquement Authorization : le navigateur doit définir lui-même le
+       Content-Type multipart (boundary) — jamais application/json ici. */
+    xhr.setRequestHeader('Authorization', headers.Authorization);
+    xhr.upload.onprogress = e=>{ if(e.lengthComputable){ const p = Math.round(e.loaded/e.total*100); if(st) st.textContent = '⏳ Téléversement… '+p+' %'; if(btn) btn.textContent = '⏳ '+p+' %'; } };
+    xhr.onload = ()=>{
+      if(btn){ btn.disabled = false; btn.textContent = '⬆ Téléverser'; }
+      if(st) st.textContent = '';
+      let res = {}; try{ res = JSON.parse(xhr.responseText)||{}; }catch(e){}
+      if(xhr.status===200 && res.ok){
+        this.ytCollect();
+        const d = this.state.ytDraft;
+        if(d.videos.length>=24){ this.toast('Maximum 24 vidéos — fichier envoyé mais non ajouté.'); return; }
+        d.videos.push({ id:'ytv_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), title, kind:'upload', vid:'', src:res.url||'', thumb:res.thumb||null });
+        if(fi) fi.value = '';
+        if(ti) ti.value = '';
+        this.toast('Vidéo téléversée ✅ — cliquez sur Enregistrer.');
+        this.renderAdmin('youtube');
+      } else if(xhr.status===401 || (res&&res.error==='unauthorized')){
+        this.toast('Session expirée — reconnectez-vous.');
+      } else if(res&&res.error==='too_large'){
+        this.toast('Vidéo trop lourde (max 60 Mo).');
+      } else if(res&&res.error==='bad_type'){
+        this.toast('Format non pris en charge (MP4, WebM, OGG, MOV).');
+      } else {
+        this.toast('Échec du téléversement — réessayez.');
+      }
+    };
+    xhr.onerror = ()=>{ if(btn){ btn.disabled=false; btn.textContent='⬆ Téléverser'; } if(st) st.textContent=''; this.toast('Erreur réseau — réessayez.'); };
+    xhr.send(fd);
+  },
+  adminYtVideoRemove(id){
+    const d = this.state.ytDraft;
+    if(!d) return;
+    this.ytCollect();
+    const v = d.videos.find(x=>x.id===id);
+    if(v && v.kind==='upload' && v.src){
+      const headers = this.adminHeaders();
+      const fname = (v.src||'').split('/').pop()||'';
+      if(headers && fname) fetch('/api/upload-video?f='+encodeURIComponent(fname), { method:'DELETE', headers }).catch(()=>{});
+    }
+    d.videos = d.videos.filter(x=>x.id!==id);
+    this.renderAdmin('youtube');
+  },
+  adminYtVideoMove(id, dir){
+    const d = this.state.ytDraft;
+    if(!d) return;
+    this.ytCollect();
+    const i = d.videos.findIndex(x=>x.id===id);
+    const j = i+dir;
+    if(i<0 || j<0 || j>=d.videos.length) return;
+    [d.videos[i], d.videos[j]] = [d.videos[j], d.videos[i]];
+    this.renderAdmin('youtube');
+  },
+  async adminYtSave(){
+    const d = this.ytCollect();
+    if(!d) return;
+    const body = { videoBanner: {
+      active: d.active,
+      title: d.title || 'Découvrez les nouvelles offres en vidéo',
+      subtitle: d.subtitle,
+      channels: d.channels.filter(c=>c.url).map(c=>({ id:c.id, name:c.name, url:c.url, img:c.img||null })),
+      videos: d.videos.filter(v=>(v.kind==='youtube'&&v.vid)||(v.kind==='upload'&&v.src)).map(v=>({ id:v.id, title:v.title||'Vidéo', kind:v.kind, vid:v.vid||'', src:v.src||'', thumb:v.thumb||null }))
+    } };
+    const headers = this.adminHeaders();
+    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    try{
+      const r = await fetch('/api/site-settings', { method:'PUT', headers, body: JSON.stringify(body) });
+      const res = await r.json();
+      if(res && res.ok){
+        const s = res.settings;
+        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
+        this.state.ytDraft = null;
+        this.applySiteSettings();
+        const h = location.hash.replace('#','');
+        if(h==='' || h.startsWith('home')) this.renderHome();
+        this.toast('Bannière YouTube mise à jour ✅');
+        this.renderAdmin('youtube');
+      } else {
+        this.toast(res && res.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      }
+    }catch(e){ this.toast('Erreur réseau — réessayez.'); }
+  },
+
+  /* ---------- PAGES INFO / LÉGALES ---------- */
+  INFO_PAGES: {
+    'faq': {
+      icon:'❓', title:'FAQ — Questions fréquentes',
+      intro:'Retrouvez ici les réponses aux questions les plus posées sur Airbubess. Pour toute autre question, notre équipe reste disponible via la page contact.',
+      qa:[
+        ['Comment déposer une annonce ?', 'Cliquez sur « + Déposer une annonce », choisissez la catégorie, remplissez les informations (titre, description, prix, photos, localisation) et validez. Votre annonce est examinée par notre équipe de modération avant publication, généralement sous 24 h.'],
+        ['La publication d\'annonces est-elle gratuite ?', 'Oui, déposer une annonce est gratuit sur Airbubess. Des options payantes de mise en avant (badge Urgent, badge Premium) sont proposées pour augmenter la visibilité de vos annonces, ainsi que la Boutique Pro pour les vendeurs professionnels.'],
+        ['Comment contacter un vendeur ?', 'Sur chaque annonce, utilisez « 📞 Afficher le numéro » pour appeler directement le vendeur ou « 💬 Contacter par message » pour discuter via la messagerie intégrée d\'Airbubess, sans dévoiler votre numéro.'],
+        ['Qu\'est-ce que la vitrine et l\'Espace Annonceur ?', 'L\'Espace Annonceur (onglet de votre compte) vous fournit un lien public vers votre vitrine : une page présentant votre boutique, toutes vos annonces et 5 articles supplémentaires sélectionnés pour maximiser votre prospection. Partagez ce lien sur WhatsApp, Facebook ou dans vos statuts.'],
+        ['Pourquoi mon annonce est-elle « En attente » ou « Refusée » ?', 'Toute annonce est vérifiée par la modération avant publication. Si elle est refusée, le motif est indiqué dans « Mes annonces » (contenu interdit, suspicion de contrefaçon, prix suspect…). Vous pouvez corriger puis redéposer votre annonce.'],
+        ['Comment signaler une arnaque ou un contenu suspect ?', 'Utilisez le bouton « 🚩 Signaler cette annonce » présent sur chaque annonce. Nos équipes examinent chaque signalement et retirent les contenus qui violent nos règles.'],
+        ['Comment fonctionne la Boutique Pro ?', 'La Boutique Pro donne accès à un badge Pro, une description de boutique, une vitrine enrichie et une meilleure visibilité. Activez-la depuis Mon compte → Paramètres.'],
+        ['Comment supprimer mon annonce ?', 'Dans Mon compte → Mes annonces, cliquez sur « 🗑️ Supprimer » sous l\'annonce concernée. La suppression est définitive.']
+      ]
+    },
+    'securite-connexion': {
+      icon:'🔐', title:'Sécurité Connexion',
+      intro:'Votre compte et vos transactions sont précieux. Voici les règles d\'or pour vous connecter et échanger en toute sécurité sur Airbubess.',
+      sections:[
+        ['Ne partagez jamais votre code de vérification', 'Lors de la connexion, Airbubess vous envoie un code à usage unique par SMS ou email. Ce code est strictement personnel : un vrai agent Airbubess ne vous le demandera JAMAIS, ni par téléphone, ni par WhatsApp, ni par email. Toute personne qui vous le demande tente d\'accéder à votre compte.'],
+        ['Vérifiez l\'adresse du site', 'Avant de vous connecter, contrôlez que l\'adresse du site est bien celle d\'Airbubess. Méfiez-vous des liens reçus par message qui imitent notre nom de domaine (orthographe légèrement différente, caractères ajoutés). En cas de doute, tapez vous-même l\'adresse dans votre navigateur.'],
+        ['Reconnaissez les tentatives de phishing', 'Les messages d\'urgence (« votre compte va être bloqué », « annonce signalée, cliquez ici ») sont des signatures classiques d\'hameçonnage. Ne cliquez pas sur les liens suspects et ne renseignez jamais vos identifiants depuis un lien reçu par message.'],
+        ['Sur un appareil partagé ou public', 'Pensez à vous déconnecter après utilisation et ne cochez jamais « rester connecté » sur un ordinateur partagé. Évitez d\'enregistrer vos identifiants dans le navigateur d\'un appareil qui ne vous appartient pas.'],
+        ['Échanges et paiements sécurisés', 'Rencontrez le vendeur dans un lieu public, vérifiez l\'article avant de payer, et méfiez-vous des prix anormalement bas ou des acheteurs pressés qui veulent payer à distance sans voir l\'article. Privilégiez la messagerie intégrée plutôt que des contacts externes.'],
+        ['Un comportement anormal sur votre compte ?', 'Si vous constatez une connexion ou une action que vous n\'avez pas faite, changez immédiatement votre numéro de vérification auprès de votre opérateur, déconnectez-vous de tous les appareils et signalez le problème à notre support.']
+      ]
+    },
+    'conditions': {
+      icon:'📜', title:'Conditions d\'utilisation',
+      intro:'Les présentes Conditions d\'utilisation régissent l\'accès et l\'usage de la plateforme Airbubess. En utilisant le site ou l\'application, vous acceptez ces conditions sans réserve.',
+      sections:[
+        ['1. Objet de la plateforme', 'Airbubess est une plateforme de petites annonces qui met en relation des vendeurs et des acheteurs au Sénégal. Airbubess n\'est ni partie aux transactions, ni vendeur, ni transporteur : les contrats se concluent directement entre utilisateurs.'],
+        ['2. Inscription et compte', 'L\'inscription se fait via un numéro de téléphone sénégalais ou une adresse email validés par code de vérification. Vous vous engagez à fournir des informations exactes, à ne pas créer de compte au nom d\'un tiers et à ne pas usurper l\'identité d\'autrui. Un compte peut être suspendu en cas de fraude ou de non-respect des présentes conditions.'],
+        ['3. Dépôt d\'annonces', 'Vous ne pouvez publier que des annonces conformes à la loi sénégalaise et au règlement intérieur de la plateforme. Sont notamment interdits : les biens contrefaits ou volés, les animaux d\'espèces protégées, les produits stupéfiants, les armes, les contenus à caractère haineux ou pornographiques, ainsi que les offres trompeuses. Chaque annonce est soumise à modération avant publication.'],
+        ['4. Transactions entre utilisateurs', 'Les prix, conditions de livraison et garanties sont négociés directement entre vendeur et acheteur. Airbubess recommande la prudence : rencontre en lieu public, vérification de l\'article avant paiement, aucune avance de frais versée à un inconnu.'],
+        ['5. Modération et sanctions', 'Afin de garantir la qualité du service, Airbubess peut refuser, masquer ou supprimer toute annonce non conforme, avertir, suspendre ou bloquer un compte contrevenant, sans que l\'utilisateur puisse prétendre à une quelconque indemnité.'],
+        ['6. Responsabilité', 'Airbubess déploie des moyens raisonnables pour assurer la disponibilité du service mais ne peut garantir une disponibilité ininterrompue. La responsabilité d\'Airbubess ne saurait être engagée pour les litiges commerciaux, la qualité, la légalité ou la livraison des biens et services proposés par les utilisateurs.'],
+        ['7. Droit applicable', 'Les présentes conditions sont soumises au droit sénégalais. Tout litige sera soumis aux tribunaux compétents de Dakar, après tentative de résolution amiable.']
+      ]
+    },
+    'confidentialite': {
+      icon:'🛡️', title:'Politique de confidentialité',
+      intro:'Airbubess attache une grande importance à la protection de vos données personnelles. Cette politique explique quelles données nous collectons, pourquoi, et quels sont vos droits.',
+      sections:[
+        ['Données collectées', 'Lors de l\'inscription : votre numéro de téléphone ou votre adresse email, et le nom que vous choisissez d\'afficher. Lors du dépôt d\'annonce : le contenu de l\'annonce, les photos, la localisation (région, ville, quartier) et vos coordonnées de contact. Lors de vos échanges : les messages de la messagerie intégrée. Données techniques : type d\'appareil, navigateur et pages visitées, à des fins de sécurité et d\'amélioration du service.'],
+        ['Utilisation des données', 'Vos données servent exclusivement à : créer et gérer votre compte, publier et afficher vos annonces, mettre en relation acheteurs et vendeurs, assurer la modération et la sécurité de la plateforme, et vous informer de l\'évolution de votre compte ou de vos annonces.'],
+        ['Partage des données', 'Vos annonces et votre nom public sont visibles par tous les visiteurs. Votre numéro de téléphone n\'est révélé à un acheteur que lorsque vous l\'affichez volontairement via le bouton dédié. Airbubess ne vend ni ne loue vos données personnelles à des tiers.'],
+        ['Durée de conservation', 'Les données de compte sont conservées pendant la durée d\'utilisation de la plateforme, puis archivées pendant une durée limitée pour répondre aux obligations légales, avant suppression définitive.'],
+        ['Vos droits', 'Conformément à la loi n° 2008-12 du 25 janvier 2008 portant Code du numérique du Sénégal, vous disposez d\'un droit d\'accès, de rectification, d\'opposition et de suppression de vos données. Pour exercer ces droits, contactez notre support depuis la page « Nous contacter ». Vous pouvez également saisir la Commission de protection des Données Personnelles (CDP) du Sénégal.'],
+        ['Sécurité', 'Nous mettons en œuvre des mesures techniques et organisationnelles adaptées (chiffrement des échanges, accès restreints) pour protéger vos données contre tout accès non autorisé, perte ou altération.']
+      ]
+    },
+    'cookies': {
+      icon:'🍪', title:'Politique en matière de cookies',
+      intro:'Cette page explique ce que sont les cookies, lesquels Airbubess utilise et comment vous pouvez les contrôler depuis votre navigateur.',
+      sections:[
+        ['Qu\'est-ce qu\'un cookie ?', 'Un cookie est un petit fichier déposé sur votre appareil (ordinateur, smartphone, tablette) lors de la visite d\'un site web. Il permet notamment de mémoriser vos préférences et d\'assurer le bon fonctionnement du service.'],
+        ['Cookies essentiels utilisés', 'Airbubess utilise uniquement des cookies et stockages locaux strictement nécessaires : session de connexion (pour rester identifié entre deux pages), préférences d\'affichage, et sécurité (protection contre la fraude). Ces cookies ne nécessitent pas de consentement préalable car ils sont indispensables au service que vous demandez.'],
+        ['Mesure d\'audience', 'Nous pouvons recueillir des statistiques anonymisées de fréquentation (pages consultées, durée de visite) afin d\'améliorer la plateforme. Ces données ne permettent pas de vous identifier personnellement.'],
+        ['Gestion des cookies', 'Vous pouvez à tout moment configurer votre navigateur pour accepter, refuser ou supprimer les cookies (généralement dans « Paramètres » → « Confidentialité » ou « Sécurité »). Attention : le blocage des cookies essentiels peut empêcher le fonctionnement de certaines fonctionnalités, comme la connexion à votre compte.'],
+        ['Durée de conservation', 'Les cookies de session sont supprimés à la fermeture du navigateur. Les cookies de préférences sont conservés au maximum 12 mois, sauf suppression anticipée de votre part.']
+      ]
+    },
+    'dsa': {
+      icon:'⚖️', title:'Loi sur les services numériques',
+      intro:'Airbubess s\'engage à offrir un environnement numérique sûr, transparent et conforme au cadre légal applicable aux services numériques, notamment au Sénégal.',
+      sections:[
+        ['Cadre légal de référence', 'En tant que plateforme de petites annonces opérant au Sénégal, Airbubess se conforme au Code du numérique (loi n° 2008-12 du 25 janvier 2008 et ses modifications), aux textes relatifs à la protection des données personnelles et aux règles de la cybersécurité, ainsi qu\'aux meilleures pratiques internationales des places de marché en ligne.'],
+        ['Signalement des contenus illicites', 'Chaque annonce et chaque message dispose d\'un mécanisme de signalement accessible à tous. Les signalements sont traités avec diligence : les contenus manifestement illicites (arnaques, biens interdits, contrefaçons, discours haineux) sont retirés dans les meilleurs délais et leur auteur peut être suspendu.'],
+        ['Transparence de la modération', 'Les annonceurs sont informés du motif précis en cas de refus ou de retrait de leur annonce. Des recours internes sont ouverts : tout utilisateur peut contester une décision de modération auprès de notre support, qui examine chaque demande individuellement.'],
+        ['Traçabilité des annonceurs professionnels', 'Les comptes professionnels (Boutique Pro) fournissent des informations vérifiables sur leur activité. Cette traçabilité renforce la confiance des consommateurs et facilite l\'action des autorités en cas de litige.'],
+        ['Protection des mineurs', 'L\'usage d\'Airbubess est réservé aux personnes majeures ou autorisées par leur représentant légal. Les contenus inadaptés aux mineurs sont proscrits et retirés dès signalement.'],
+        ['Coopération avec les autorités', 'Airbubess coopère de bonne foi avec les autorités compétentes (ARTP, CDP, forces de l\'ordre) dans le cadre légal, notamment pour lutter contre la fraude en ligne et protéger les utilisateurs.'],
+        ['Information des utilisateurs', 'Cette page sera mise à jour à chaque évolution notable de nos obligations. La date de la dernière mise à jour figure en bas de chaque page légale du site.']
+      ]
+    }
+  },
+  renderInfoPage(pageId){
+    const page = this.INFO_PAGES[pageId];
+    if(!page){
+      document.getElementById('app').innerHTML = `<div class="empty-state"><p>Page introuvable.</p><button class="btn-primary" onclick="App.go('home')">Retour à l'accueil</button></div>`;
+      return;
+    }
+    let body = '';
+    if(page.qa){
+      body = `<div class="info-qa-list">${page.qa.map(([q,a])=>`
+        <div class="info-qa"><b>${q}</b><span>${a}</span></div>`).join('')}</div>`;
+    } else if(page.sections){
+      body = page.sections.map(([h,...ps])=>`
+        <div class="info-section"><h3>${h}</h3>${ps.map(p=>`<p>${p}</p>`).join('')}</div>`).join('');
+    }
+    document.getElementById('app').innerHTML = `
+      <div style="font-size:12.5px;color:var(--text-muted);margin:16px 0 4px;">
+        <a onclick="App.go('home')" style="cursor:pointer;">Accueil</a> › <span>${page.title}</span>
+      </div>
+      <div class="info-page">
+        <h1>${page.icon} ${page.title}</h1>
+        <p class="info-intro">${page.intro}</p>
+        ${body}
+        <div class="info-updated">Dernière mise à jour : septembre 2026 · <a onclick="App.go('home')" style="cursor:pointer;text-decoration:underline;">Retour à l'accueil</a></div>
+      </div>`;
+  },
+  renderProInfo(){
+    document.getElementById('app').innerHTML = `
+      <div class="form-shell">
+        <h3>🏪 Ouvrir une Boutique Pro</h3>
+        <p>Passez en compte professionnel pour bénéficier du badge <b>Pro</b>, d'une page boutique personnalisée et d'une meilleure visibilité auprès des acheteurs.</p>
+        <p>Rendez-vous dans <b>Mon compte → Paramètres</b> pour activer votre Boutique Pro, ou choisissez "Boutique Pro" lors du dépôt de votre prochaine annonce.</p>
+        <button class="btn-primary" onclick="App.go('post')">Déposer une annonce Pro</button>
+      </div>`;
+  },
+  renderSafetyInfo(){
+    document.getElementById('app').innerHTML = `
+      <div class="form-shell">
+        <h3>🛡️ Conseils de sécurité</h3>
+        <ul style="font-size:14px;line-height:1.8;">
+          <li>Privilégiez les rencontres dans des lieux publics et fréquentés.</li>
+          <li>Ne payez jamais avant d'avoir vu l'article en personne.</li>
+          <li>Méfiez-vous des prix anormalement bas.</li>
+          <li>Signalez toute annonce suspecte via le bouton "Signaler".</li>
+        </ul>
+      </div>`;
+  },
+
+  /* ---------- ASSISTANTE IA (guide et assistante du site) ---------- */
+  AI_WELCOME(){
+    return "Bonjour 👋 Bienvenue sur Airbubess ! Je suis votre assistante virtuelle.\nPosez-moi vos questions : déposer une annonce, contacter un vendeur, Boutique Pro, sécurité… Je vous guide pas à pas !";
+  },
+  initAssistant(){
+    if(document.getElementById('aiFab')) return;
+    const fab = document.createElement('button');
+    fab.id = 'aiFab'; fab.className = 'ai-fab'; fab.type = 'button';
+    fab.setAttribute('aria-label', "Ouvrir l'assistante");
+    fab.title = "Besoin d'aide ? L'assistante Airbubess vous guide";
+    fab.innerHTML = '<img class="ai-fab-logo" src="'+this.siteLogoSrc()+'" alt="Logo Airbubess"><span class="ai-fab-close">✕</span><span class="ai-fab-dot"></span>';
+    fab.onclick = ()=>App.aiToggle();
+    const panel = document.createElement('div');
+    panel.id = 'aiPanel'; panel.className = 'ai-panel'; panel.hidden = true;
+    panel.innerHTML = `\
+      <div class="ai-head">\
+        <img class="ai-logo" src="${this.siteLogoSrc()}" alt="Logo Airbubess">\
+        <div class="ai-head-txt">\
+          <b class="ai-brand">Airbubess</b>\
+          <span>Assistante Airbubess · en ligne</span>\
+        </div>\
+        <button class="ai-head-btn" onclick="App.aiReset()" title="Recommencer la conversation">↻</button>\
+        <button class="ai-head-btn" onclick="App.aiToggle()" title="Fermer">✕</button>\
+      </div>\
+      <div class="ai-msgs" id="aiMsgs"></div>\
+      <div class="ai-chips">\
+        <button class="ai-chip" onclick="App.aiQuick('Comment déposer une annonce ?')">❓ Déposer une annonce</button>\
+        <button class="ai-chip" onclick="App.aiQuick('Quels sont tes conseils de sécurité ?')">🛡️ Sécurité</button>\
+        <button class="ai-chip" onclick="App.aiQuick('Comment avoir une Boutique Pro ?')">🏪 Boutique Pro</button>\
+        <button class="ai-chip" onclick="App.aiQuick('Comment contacter un vendeur ?')">💬 Contacter un vendeur</button>\
+      </div>\
+      <div class="ai-input-row">\
+        <input type="text" id="aiInput" maxlength="500" placeholder="Écrivez votre question…" onkeydown="if(event.key==='Enter')App.aiSend()">\
+        <button class="ai-send" id="aiSendBtn" onclick="App.aiSend()" aria-label="Envoyer">➤</button>\
+      </div>`;
+    // Bulle d'accroche « clin d'œil » affichée à chaque visiteur
+    const teaser = document.createElement('button');
+    teaser.id = 'aiTeaser'; teaser.className = 'ai-teaser'; teaser.type = 'button';
+    teaser.hidden = true;
+    teaser.setAttribute('aria-label', "Ouvrir l'assistante Airbubess");
+    teaser.innerHTML = '<b>Besoin d\u2019un coup de main ?</b><span>👋 L\u2019assistante Airbubess vous guide — cliquez ici !</span>';
+    teaser.onclick = ()=>{ App.aiTeaser(false); App.aiToggle(true); };
+    document.body.appendChild(fab);
+    document.body.appendChild(panel);
+    document.body.appendChild(teaser);
+    // Clin d'œil de bienvenue à chaque visiteur (logo qui cligne + bulle d'accroche)
+    setTimeout(()=>{
+      App.aiWink();
+      if(!App.state.aiGreeted){
+        App.aiTeaser(true);
+        setTimeout(()=>App.aiTeaser(false), 10000);
+      }
+    }, 2200);
+    // Rappel discret toutes les 60 s tant que l'assistante n'a jamais été ouverte
+    App.state.aiWinkTimer = setInterval(()=>{
+      const p = document.getElementById('aiPanel');
+      if(p && p.hidden) App.aiWink();
+    }, 60000);
+    // Fermeture par clic à l'extérieur du panneau
+    document.addEventListener('click', e=>{
+      const p = document.getElementById('aiPanel');
+      if(!p || p.hidden) return;
+      if(p.contains(e.target)) return;
+      const f = document.getElementById('aiFab');
+      if(f && f.contains(e.target)) return;
+      const tz = document.getElementById('aiTeaser');   // le clic sur la bulle d'accroche OUVRE le panneau, il ne doit pas le refermer
+      if(tz && tz.contains(e.target)) return;
+      App.aiToggle(false);
+    });
+    // Fermeture par la touche Échap
+    document.addEventListener('keydown', e=>{
+      if(e.key!=='Escape') return;
+      const p = document.getElementById('aiPanel');
+      if(p && !p.hidden) App.aiToggle(false);
+    });
+  },
+  /* Clin d'œil : le logo de la bulle cligne de l'œil et se balance */
+  aiWink(){
+    const fab = document.getElementById('aiFab');
+    const panel = document.getElementById('aiPanel');
+    if(!fab || !panel || !panel.hidden) return;   // panneau ouvert → inutile
+    if(this.state.aiGreeted) return;              // visiteur déjà servi → on ne l'importune plus
+    fab.classList.remove('wink');
+    void fab.offsetWidth;                          // force le redémarrage de l'animation
+    fab.classList.add('wink');
+    setTimeout(()=>fab.classList.remove('wink'), 1900);
+  },
+  aiTeaser(show){
+    const t = document.getElementById('aiTeaser');
+    if(t) t.hidden = !show;
+  },
+  aiToggle(open){
+    const panel = document.getElementById('aiPanel');
+    if(!panel) return;
+    this.aiTeaser(false);                          // le clin d'œil a rempli son rôle
+    if(!this.state.aiGreeted && this.state.aiWinkTimer){ clearInterval(this.state.aiWinkTimer); this.state.aiWinkTimer = null; }
+    const show = (open===undefined) ? panel.hidden : !!open;
+    if(show){
+      this.state.aiGreeted = true;
+      if(!this.state.aiHistory.length) this.state.aiHistory.push({role:'assistant', content:this.AI_WELCOME()});
+      panel.hidden = false;
+      document.body.classList.add('ai-open');
+      this.aiRender();
+      const inp = document.getElementById('aiInput');
+      if(inp) setTimeout(()=>inp.focus(), 120);
+    } else {
+      panel.hidden = true;
+      document.body.classList.remove('ai-open');
+    }
+  },
+  aiRender(){
+    const wrap = document.getElementById('aiMsgs');
+    if(!wrap) return;
+    const fmt = t => this.escapeHtml(t)
+      .replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')
+      .replace(/[*`_]/g,'');
+    wrap.innerHTML = this.state.aiHistory.map(m=>
+      `<div class="ai-msg ${m.role==='user'?'user':'bot'}">${fmt(m.content).replace(/\n/g,'<br>')}</div>`
+    ).join('') + (this.state.aiBusy ? '<div class="ai-msg bot ai-typing"><span></span><span></span><span></span></div>' : '');
+    wrap.scrollTop = wrap.scrollHeight;
+  },
+  async aiSend(preset){
+    const inp = document.getElementById('aiInput');
+    const text = (typeof preset==='string' ? preset : (inp ? inp.value : '')).trim();
+    if(!text || this.state.aiBusy) return;
+    if(inp && typeof preset!=='string') inp.value = '';
+    this.state.aiHistory.push({role:'user', content:text});
+    this.state.aiBusy = true;
+    this.aiRender();
+    const btn = document.getElementById('aiSendBtn'); if(btn) btn.disabled = true;
+    try{
+      const r = await fetch('/api/assistant', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ messages: this.state.aiHistory.slice(-12) })
+      });
+      const d = await r.json().catch(()=>({}));
+      this.state.aiHistory.push({role:'assistant', content: d.reply || d.error || 'Oups, je n\u2019ai pas réussi à répondre. Réessayez 🙏'});
+    }catch(e){
+      this.state.aiHistory.push({role:'assistant', content:'La connexion a échoué. Vérifiez votre réseau puis réessayez 🙏'});
+    }
+    this.state.aiBusy = false;
+    const b2 = document.getElementById('aiSendBtn'); if(b2) b2.disabled = false;
+    this.aiRender();
+  },
+  aiQuick(q){ this.aiSend(q); },
+  aiReset(){
+    this.state.aiHistory = [{role:'assistant', content:this.AI_WELCOME()}];
+    this.aiRender();
+  },
+
+  /* ---------- MENU MOBILE ---------- */
+  openMobileMenu(){
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Menu</h3>
+      <div style="display:flex;flex-direction:column;gap:4px;margin-top:10px;">
+        <button class="btn-secondary" onclick="App.closeModal(); App.go('home')">🏠 Accueil</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.go('listings')">🔎 Toutes les annonces</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.go('post')">+ Déposer une annonce</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.go('favoris')">♥ Favoris</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.openNotifPanel()">🔔 Notifications</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.go('chat')">💬 Messages</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.onAccountClick()">👤 Mon compte</button>
+        <button class="btn-secondary" onclick="App.closeModal(); App.openVitrineSpace()">🏬 Espace Annonceur</button>
+      </div>
+    `);
+  }
+};
+
+App.init();
