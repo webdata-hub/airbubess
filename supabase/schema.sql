@@ -282,6 +282,29 @@ create trigger trg_protect_profile_privileges
   before update on public.profiles
   for each row execute function public.protect_profile_privileges();
 
+-- Empêche un utilisateur non-admin de modifier le statut de modération, le motif ou les vues d'une annonce
+create or replace function public.protect_ad_moderation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if current_setting('app.admin_rpc', true) = 'on' or public.is_admin() then
+    return new;
+  end if;
+  new.status := old.status;
+  new.refusal_reason := old.refusal_reason;
+  new.views := old.views;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_ad_moderation on public.ads;
+create trigger trg_protect_ad_moderation
+  before update on public.ads
+  for each row execute function public.protect_ad_moderation();
+
 -- Création automatique d'un profil à chaque inscription Supabase Auth
 create or replace function public.handle_new_user()
 returns trigger
@@ -319,6 +342,7 @@ as $$
 declare
   v_views integer;
 begin
+  perform set_config('app.admin_rpc', 'on', true);
   update public.ads
   set views = views + 1
   where id = p_ad_id and status = 'Validee'
@@ -820,6 +844,7 @@ declare
   v_row public.ads%rowtype;
 begin
   perform public.require_admin_session(p_token);
+  perform set_config('app.admin_rpc', 'on', true);
 
   update public.ads
   set

@@ -577,6 +577,107 @@ const App = {
     if(res.ok && Array.isArray(res.data)) return res.data.map(p=>this.sbMapCreditPartner(p));
     return null;
   },
+  sbMapNotif(n){
+    return {
+      id: n.id,
+      userId: n.user_id,
+      fromId: n.from_id,
+      fromName: n.from_name || 'Utilisateur',
+      adId: n.ad_id,
+      adTitle: n.ad_title || '',
+      convId: n.conv_id,
+      text: n.text || '',
+      kind: n.kind === 'contact' ? 'contact' : 'message',
+      read: Boolean(n.read),
+      ts: n.created_at ? new Date(n.created_at).getTime() : Date.now()
+    };
+  },
+  async sbFetchOwnProfile(userId, fallbackMeta, tokenOverride){
+    const cfg = this.getSupabaseConfig();
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey || !userId) return null;
+    const token = tokenOverride || this.state.userToken || cfg.supabaseAnonKey;
+    const headers = {
+      'apikey': cfg.supabaseAnonKey,
+      'Authorization': 'Bearer ' + token,
+      'Content-Type': 'application/json'
+    };
+    const getRes = await fetch(cfg.supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(userId) + '&select=*', {
+      method: 'GET',
+      headers,
+      cache: 'no-store'
+    });
+    if(getRes.ok){
+      const rows = await getRes.json().catch(()=>null);
+      if(Array.isArray(rows) && rows[0]) return rows[0];
+    }
+    if(fallbackMeta){
+      const email = String(fallbackMeta.email || '').trim().toLowerCase();
+      const name = String(fallbackMeta.name || (email ? email.split('@')[0] : 'Nouvel utilisateur')).trim().slice(0, 120);
+      const phone = String(fallbackMeta.phone || '').trim().slice(0, 40);
+      const type = fallbackMeta.type === 'pro' ? 'pro' : 'particulier';
+      const insRes = await fetch(cfg.supabaseUrl + '/rest/v1/profiles', {
+        method: 'POST',
+        headers: { ...headers, 'Prefer': 'return=representation' },
+        body: JSON.stringify({ id: userId, email: email || null, name, phone, type, role: 'user', blocked: false }),
+        cache: 'no-store'
+      });
+      if(insRes.ok){
+        const created = await insRes.json().catch(()=>null);
+        if(Array.isArray(created) && created[0]) return created[0];
+      }
+      // Dernier essai en lecture au cas où le trigger vient de créer la ligne
+      const retryRes = await fetch(cfg.supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(userId) + '&select=*', {
+        method: 'GET',
+        headers,
+        cache: 'no-store'
+      });
+      if(retryRes.ok){
+        const retryRows = await retryRes.json().catch(()=>null);
+        if(Array.isArray(retryRows) && retryRows[0]) return retryRows[0];
+      }
+    }
+    return null;
+  },
+  async sbLoadUserChats(userId){
+    if(!userId || !this.state.userToken) return [];
+    const filter = `or=(buyer_id.eq.${encodeURIComponent(userId)},seller_id.eq.${encodeURIComponent(userId)})`;
+    const convRes = await this.sbRestFetch('/conversations?select=*&' + filter + '&order=updated_at.desc&limit=100', { method:'GET' });
+    if(!convRes.ok || !Array.isArray(convRes.data) || !convRes.data.length) return [];
+    const convs = convRes.data;
+    const convIds = convs.map(c=>c.id).filter(Boolean);
+    const inFilter = convIds.map(id=>`"${String(id).replace(/"/g,'')}"`).join(',');
+    const msgRes = await this.sbRestFetch('/messages?select=*&conversation_id=in.(' + encodeURIComponent(inFilter) + ')&order=created_at.asc', { method:'GET' });
+    const msgs = msgRes.ok && Array.isArray(msgRes.data) ? msgRes.data : [];
+    const nameById = new Map((this.state.users||[]).map(p=>[p.id, p.name]));
+    const msgsByConv = new Map();
+    for(const m of msgs){
+      if(!msgsByConv.has(m.conversation_id)) msgsByConv.set(m.conversation_id, []);
+      msgsByConv.get(m.conversation_id).push({
+        id: m.id,
+        from: m.sender_id === userId ? 'me' : 'them',
+        senderId: m.sender_id,
+        senderName: m.sender_name || nameById.get(m.sender_id) || 'Utilisateur',
+        text: m.text,
+        time: m.created_at
+          ? new Date(m.created_at).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })
+          : ''
+      });
+    }
+    return convs.map(c=>{
+      const otherId = c.buyer_id === userId ? c.seller_id : c.buyer_id;
+      const otherMsg = (msgsByConv.get(c.id) || []).find(m=>m.senderId === otherId);
+      return {
+        id: c.id,
+        adId: c.ad_id,
+        adTitle: c.ad_title || '',
+        buyerId: c.buyer_id,
+        sellerId: c.seller_id,
+        withId: otherId,
+        withName: nameById.get(otherId) || (otherMsg ? otherMsg.senderName : 'Utilisateur'),
+        messages: msgsByConv.get(c.id) || []
+      };
+    });
+  },
   async loadBackendBootstrap(){
     if(this.isDirectSupabaseReady()){
       this.state.supabaseEnabled = true;
@@ -649,9 +750,10 @@ const App = {
     if(this.isDirectSupabaseReady()){
       const me = this.state.currentUser;
       try{
-        const [favRes, adsRes] = await Promise.all([
-          me?.id ? this.sbRestFetch('/favorites?select=ad_id&user_id=eq.' + encodeURIComponent(me.id), { method:'GET' }, false) : Promise.resolve({ ok:false }),
-          this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false)
+        const [favRes, adsRes, chats] = await Promise.all([
+          me?.id ? this.sbRestFetch('/favorites?select=ad_id&user_id=eq.' + encodeURIComponent(me.id), { method:'GET' }) : Promise.resolve({ ok:false }),
+          this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }),
+          me?.id ? this.sbLoadUserChats(me.id) : Promise.resolve([])
         ]);
         if(favRes.ok && Array.isArray(favRes.data)){
           this.state.favorites = new Set(favRes.data.map(r=>r.ad_id));
@@ -660,6 +762,7 @@ const App = {
         if(adsRes.ok && Array.isArray(adsRes.data)){
           this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
         }
+        if(Array.isArray(chats)) this.state.chats = chats;
       }catch(e){ /* silencieux */ }
       return;
     }
@@ -1171,7 +1274,9 @@ const App = {
     const ad = this.state.ads.find(a=>a.id===id);
     if(!ad){ document.getElementById('app').innerHTML = `<div class="empty-state"><p>Annonce introuvable.</p></div>`; return; }
     ad.views = (ad.views||0) + 1;
-    if(this.state.supabaseEnabled){
+    if(this.isDirectSupabaseReady()){
+      this.sbRpc('increment_ad_views', { p_ad_id: ad.id }).catch(()=>{});
+    } else if(this.state.supabaseEnabled){
       fetch('/api/ads/' + encodeURIComponent(ad.id) + '/view', { method:'POST' }).catch(()=>{});
     }
     const seller = this.userById(ad.sellerId);
@@ -1283,7 +1388,20 @@ const App = {
     else if(rerenderDetail) this.renderAdDetail(adId);
     else if(hash.startsWith('home')) this.renderHome();
     else if(hash.startsWith('listings')) this.renderListings();
-    if(this.state.supabaseEnabled && this.state.userToken){
+    if(this.isDirectSupabaseReady() && this.state.userToken && this.state.currentUser?.id){
+      try{
+        const uid = this.state.currentUser.id;
+        if(removing){
+          await this.sbRestFetch('/favorites?user_id=eq.' + encodeURIComponent(uid) + '&ad_id=eq.' + encodeURIComponent(adId), { method:'DELETE' });
+        } else {
+          await this.sbRestFetch('/favorites?on_conflict=user_id,ad_id', {
+            method:'POST',
+            headers:{ 'Prefer':'resolution=ignore-duplicates' },
+            body: JSON.stringify({ user_id: uid, ad_id: adId })
+          });
+        }
+      }catch(e){ /* silencieux */ }
+    } else if(this.state.supabaseEnabled && this.state.userToken){
       try{
         if(removing){
           await fetch('/api/favorites/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(false) });
@@ -1539,7 +1657,39 @@ const App = {
     const reason = document.querySelector('input[name="reportReason"]:checked').value;
     const message = document.getElementById('reportMsg').value;
     const localRep = { id:this.uid('rep'), adId, reason, message, reporterName: this.state.currentUser?this.state.currentUser.name:'Utilisateur anonyme', createdAt:Date.now(), resolved:false };
-    if(this.state.supabaseEnabled){
+    if(this.isDirectSupabaseReady()){
+      try{
+        const repRow = {
+          id: this.sbGenId('rep'),
+          ad_id: adId,
+          reporter_id: this.state.currentUser?.id || null,
+          reporter_name: this.state.currentUser ? this.state.currentUser.name : 'Utilisateur anonyme',
+          reason: String(reason || 'Autre').slice(0, 160),
+          message: String(message || '').slice(0, 1500),
+          resolved: false
+        };
+        const res = await this.sbRestFetch('/reports', {
+          method:'POST',
+          headers:{ 'Prefer':'return=representation' },
+          body: JSON.stringify(repRow)
+        });
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.state.reports.unshift({
+            id: res.data[0].id,
+            adId: res.data[0].ad_id,
+            reason: res.data[0].reason,
+            message: res.data[0].message,
+            reporterName: res.data[0].reporter_name,
+            createdAt: res.data[0].created_at ? new Date(res.data[0].created_at).getTime() : Date.now(),
+            resolved: Boolean(res.data[0].resolved)
+          });
+        } else {
+          this.state.reports.push(localRep);
+        }
+      }catch(e){
+        this.state.reports.push(localRep);
+      }
+    } else if(this.state.supabaseEnabled){
       try{
         const r = await fetch('/api/reports', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ adId, reason, message }) });
         const d = await r.json().catch(()=>null);
@@ -1642,9 +1792,16 @@ const App = {
     const err = document.getElementById('sbAuthErr');
     const btn = document.getElementById('sbAuthBtn');
     if(!err || !btn) return;
-    err.style.display = 'none';
+    err.style.background = '';
+    err.style.borderColor = '';
+    err.style.color = '';
     if(!email || !password){
       err.textContent = 'Veuillez renseigner votre email et votre mot de passe.';
+      err.style.display = 'block';
+      return;
+    }
+    if(mode === 'signup' && password.length < 6){
+      err.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
       err.style.display = 'block';
       return;
     }
@@ -1659,8 +1816,124 @@ const App = {
       payload.type = type;
     }
     btn.disabled = true;
-    btn.textContent = '⏳ Connexion…';
+    btn.textContent = mode === 'signup' ? '⏳ Création du compte…' : '⏳ Connexion…';
     try{
+      if(this.isDirectSupabaseReady()){
+        const authRes = mode === 'signup'
+          ? await this.sbAuthFetch('/signup', {
+              method: 'POST',
+              body: JSON.stringify({
+                email: payload.email,
+                password: payload.password,
+                data: {
+                  name: payload.name,
+                  phone: payload.phone,
+                  type: payload.type
+                }
+              })
+            })
+          : await this.sbAuthFetch('/token?grant_type=password', {
+              method: 'POST',
+              body: JSON.stringify({
+                email: payload.email,
+                password: payload.password
+              })
+            });
+
+        if(!authRes.ok){
+          const rawMsg = String(authRes.data?.error_description || authRes.data?.msg || authRes.data?.message || authRes.data?.error || '').toLowerCase();
+          if(rawMsg.includes('invalid login credentials') || rawMsg.includes('invalid_credentials')){
+            err.textContent = 'Email ou mot de passe incorrect.';
+          } else if(rawMsg.includes('email not confirmed')){
+            err.textContent = '✉️ Votre adresse email n’est pas encore confirmée. Vérifiez votre boîte mail.';
+          } else if(rawMsg.includes('already registered') || rawMsg.includes('user_already_exists') || rawMsg.includes('already exists')){
+            err.textContent = 'Un compte existe déjà avec cette adresse email. Connectez-vous.';
+          } else if(rawMsg.includes('password')){
+            err.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
+          } else if(rawMsg.includes('rate limit') || authRes.status === 429){
+            err.textContent = 'Trop de tentatives. Patientez quelques instants puis réessayez.';
+          } else if(rawMsg.includes('signups not allowed')){
+            err.textContent = 'Les inscriptions par email sont actuellement désactivées dans Supabase Auth.';
+          } else if(rawMsg.includes('invalid') && rawMsg.includes('email')){
+            err.textContent = 'Adresse email invalide.';
+          } else {
+            err.textContent = authRes.data?.msg || authRes.data?.error_description || authRes.data?.message || 'Impossible de vous authentifier.';
+          }
+          err.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
+          return;
+        }
+
+        const authData = authRes.data || {};
+        const token = authData.access_token || authData.session?.access_token || null;
+        const authUser = authData.user || authData.session?.user || null;
+
+        if(mode === 'signup' && !token){
+          err.style.background = '#EBF8FF';
+          err.style.borderColor = '#90CDF4';
+          err.style.color = '#1A365D';
+          err.textContent = '✉️ Compte créé ! Vérifiez votre boîte mail pour confirmer votre adresse puis connectez-vous.';
+          err.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = "S'inscrire";
+          return;
+        }
+        if(!token || !authUser?.id){
+          err.textContent = 'Impossible de récupérer votre session Supabase.';
+          err.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
+          return;
+        }
+
+        const meta = authUser.user_metadata || {};
+        const profileRow = await this.sbFetchOwnProfile(authUser.id, {
+          email: authUser.email || payload.email,
+          name: payload.name || meta.name || (authUser.email || payload.email).split('@')[0],
+          phone: payload.phone || meta.phone || '',
+          type: payload.type || meta.type || 'particulier'
+        }, token);
+
+        if(profileRow && profileRow.blocked){
+          await this.sbAuthFetch('/logout', { method:'POST' }, token).catch(()=>{});
+          err.textContent = "Ce compte a été bloqué par l'administration.";
+          err.style.display = 'block';
+          btn.disabled = false;
+          btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
+          return;
+        }
+
+        const mappedUser = profileRow
+          ? this.sbMapProfile(profileRow)
+          : {
+              id: authUser.id,
+              name: payload.name || meta.name || (authUser.email || payload.email).split('@')[0],
+              phone: payload.phone || meta.phone || '',
+              email: authUser.email || payload.email,
+              type: (payload.type || meta.type) === 'pro' ? 'pro' : 'particulier',
+              role: 'user',
+              blocked: false,
+              shopDesc: '',
+              vitrinePackOn: true,
+              vitrineShares: 0
+            };
+
+        this.state.supabaseEnabled = true;
+        this.state.userToken = token;
+        this.state.currentUser = mappedUser;
+        if(!this.state.users.some(u=>u.id===mappedUser.id)) this.state.users.push(mappedUser);
+        document.getElementById('accountLabel').textContent = (mappedUser.name||'Compte').split(' ')[0];
+        this.closeModal();
+        this.toast(`✅ Connecté avec succès. Bienvenue ${mappedUser.name} !`);
+        this._notifSeen = new Set();
+        await this.loadUserSessionData();
+        this.askPushPermission();
+        this.pollNotifs();
+        if(this.state.otp && this.state.otp.onSuccess) this.state.otp.onSuccess();
+        return;
+      }
+
       const r = await fetch(mode==='signup' ? '/api/auth/signup' : '/api/auth/login', {
         method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
       });
@@ -1701,7 +1974,7 @@ const App = {
       this.connectNotifStream();
       if(this.state.otp && this.state.otp.onSuccess) this.state.otp.onSuccess();
     }catch(e){
-      err.textContent = '⚠️ Service indisponible. Réessayez.';
+      err.textContent = '⚠️ Impossible de joindre Supabase. Vérifiez votre connexion internet et vos variables Netlify.';
       err.style.display = 'block';
       btn.disabled = false;
       btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
@@ -1776,7 +2049,9 @@ const App = {
     if(this.state.otp.onSuccess) this.state.otp.onSuccess();
   },
   logout(){
-    if(this.state.supabaseEnabled && this.state.userToken){
+    if(this.isDirectSupabaseReady() && this.state.userToken){
+      this.sbAuthFetch('/logout', { method:'POST' }, this.state.userToken).catch(()=>{});
+    } else if(this.state.supabaseEnabled && this.state.userToken){
       fetch('/api/auth/logout', { method:'POST', headers: this.authHeaders(false) }).catch(()=>{});
     }
     this.state.userToken = null;
@@ -1985,7 +2260,12 @@ const App = {
         user.type='pro';
         user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`;
         if(d.shopName) user.name = d.shopName;
-        if(this.state.supabaseEnabled && this.state.userToken){
+        if(this.isDirectSupabaseReady() && this.state.userToken){
+          await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(user.id), {
+            method:'PATCH',
+            body: JSON.stringify({ type:'pro', name: user.name.slice(0, 120), shop_desc: user.shopDesc.slice(0, 1000) })
+          }).catch(()=>{});
+        } else if(this.state.supabaseEnabled && this.state.userToken){
           fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ type:'pro', name: user.name, shopDesc: user.shopDesc }) }).catch(()=>{});
         }
       }
@@ -1994,6 +2274,54 @@ const App = {
         category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
         photos: d.photos.length ? d.photos : [ph('Airbubess','200')], attrs: d.attrs
       };
+      if(this.isDirectSupabaseReady() && this.state.userToken){
+        try{
+          // S'assure que le profil existe (utile si le trigger on_auth_user_created n'était pas encore actif)
+          await this.sbFetchOwnProfile(user.id, { email: user.email, name: user.name, phone: user.phone, type: user.type });
+          const adRow = {
+            id: this.sbGenId('ad'),
+            title: String(payload.title || '').trim().slice(0, 160),
+            description: String(payload.description || '').trim().slice(0, 5000),
+            price: Math.max(0, Math.round(Number(payload.price || 0))),
+            gratuit: Boolean(payload.gratuit),
+            category: payload.category,
+            subcategory: payload.subcategory,
+            region: payload.region,
+            ville: payload.ville,
+            quartier: payload.quartier,
+            photos: Array.isArray(payload.photos) ? payload.photos : [],
+            seller_id: user.id,
+            status: 'En_attente',
+            badges: user.type === 'pro' ? ['pro'] : [],
+            views: 0,
+            attrs: payload.attrs || {}
+          };
+          const res = await this.sbRestFetch('/ads', {
+            method:'POST',
+            headers:{ 'Prefer':'return=representation' },
+            body: JSON.stringify(adRow)
+          });
+          if(res.ok && Array.isArray(res.data) && res.data[0]){
+            this.state.ads.unshift(this.sbMapAd(res.data[0]));
+            this.state.postDraft = null;
+            this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
+            this.go('account','annonces');
+            return;
+          }
+          const msg = res.data?.message || '';
+          if(res.status === 401){
+            this.toast('⚠️ Session expirée — reconnectez-vous pour publier votre annonce.');
+          } else if(msg.toLowerCase().includes('row-level security')){
+            this.toast("⛔ Publication refusée (vérifiez que votre compte n'est pas bloqué et que les politiques RLS Supabase sont actives).");
+          } else {
+            this.toast("⛔ Impossible d'enregistrer l'annonce" + (msg ? ' : ' + msg : '.'));
+          }
+          return;
+        }catch(e){
+          this.toast('⚠️ Erreur réseau lors de la publication sur Supabase.');
+          return;
+        }
+      }
       if(this.state.supabaseEnabled && this.state.userToken){
         try{
           const r = await fetch('/api/ads', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
@@ -2136,7 +2464,18 @@ const App = {
   async saveSettings(){
     const newName = document.getElementById('setName').value.trim() || this.state.currentUser.name;
     this.state.currentUser.name = newName;
-    if(this.state.supabaseEnabled && this.state.userToken){
+    if(this.isDirectSupabaseReady() && this.state.userToken && this.state.currentUser?.id){
+      try{
+        const res = await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(this.state.currentUser.id), {
+          method:'PATCH',
+          headers:{ 'Prefer':'return=representation' },
+          body: JSON.stringify({ name: newName.slice(0, 120), type: this.state.currentUser.type === 'pro' ? 'pro' : 'particulier' })
+        });
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.state.currentUser = this.sbMapProfile(res.data[0]);
+        }
+      }catch(e){ /* silencieux */ }
+    } else if(this.state.supabaseEnabled && this.state.userToken){
       try{
         const r = await fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ name: newName, type: this.state.currentUser.type }) });
         const d = await r.json();
@@ -2149,7 +2488,11 @@ const App = {
   },
   async deleteAd(adId){
     if(!confirm('Supprimer définitivement cette annonce ?')) return;
-    if(this.state.supabaseEnabled && this.state.userToken){
+    if(this.isDirectSupabaseReady() && this.state.userToken){
+      try{
+        await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), { method:'DELETE' });
+      }catch(e){ /* silencieux */ }
+    } else if(this.state.supabaseEnabled && this.state.userToken){
       try{
         await fetch('/api/ads/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(false) });
       }catch(e){ /* silencieux */ }
@@ -2178,7 +2521,12 @@ const App = {
       ad.badges.push(badge);
       this.state.simulatedRevenue = (this.state.simulatedRevenue||0) + (badge==='urgent' ? 1000 : 2500);
     }
-    if(this.state.supabaseEnabled && this.state.userToken){
+    if(this.isDirectSupabaseReady() && this.state.userToken){
+      this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), {
+        method:'PATCH',
+        body: JSON.stringify({ badges: ad.badges, updated_at: new Date().toISOString() })
+      }).catch(()=>{});
+    } else if(this.state.supabaseEnabled && this.state.userToken){
       fetch('/api/ads/' + encodeURIComponent(adId), { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ bump:true, badges: ad.badges }) }).catch(()=>{});
     }
     this.closeModal();
@@ -2194,7 +2542,49 @@ const App = {
       const seller = this.userById(ad.sellerId) || { id: ad.sellerId, name:'Vendeur' };
       const me = this.state.currentUser;
       const firstText = `Bonjour, je suis intéressé(e) par votre annonce : ${ad.title}`;
-      if(this.state.supabaseEnabled && this.state.userToken){
+      if(this.isDirectSupabaseReady() && this.state.userToken){
+        try{
+          const existRes = await this.sbRestFetch('/conversations?select=*&ad_id=eq.' + encodeURIComponent(ad.id) + '&buyer_id=eq.' + encodeURIComponent(me.id), { method:'GET' });
+          let convRow = (existRes.ok && Array.isArray(existRes.data)) ? existRes.data[0] : null;
+          if(!convRow){
+            const cRes = await this.sbRestFetch('/conversations', {
+              method:'POST',
+              headers:{ 'Prefer':'return=representation' },
+              body: JSON.stringify({
+                id: this.sbGenId('c'),
+                ad_id: ad.id,
+                ad_title: String(ad.title || '').slice(0, 160),
+                buyer_id: me.id,
+                seller_id: ad.sellerId
+              })
+            });
+            if(cRes.ok && Array.isArray(cRes.data) && cRes.data[0]) convRow = cRes.data[0];
+          }
+          if(convRow){
+            await this.sbRestFetch('/messages', {
+              method:'POST',
+              body: JSON.stringify({
+                id: this.sbGenId('m'),
+                conversation_id: convRow.id,
+                sender_id: me.id,
+                sender_name: me.name || 'Utilisateur',
+                recipient_id: ad.sellerId,
+                text: firstText,
+                kind: 'contact',
+                read: false
+              })
+            });
+            if(ad.sellerId && ad.sellerId !== me.id){
+              this.pushNotify({ to: ad.sellerId, fromId: me.id, fromName: me.name, adId: ad.id, adTitle: ad.title, convId: convRow.id, text: firstText, kind: 'contact' });
+            }
+            this.state.chats = await this.sbLoadUserChats(me.id);
+            this.state.activeChatId = convRow.id;
+            this.toast('✅ Message envoyé — le vendeur est notifié.');
+            this.go('chat', convRow.id);
+            return;
+          }
+        }catch(e){ /* fallback local */ }
+      } else if(this.state.supabaseEnabled && this.state.userToken){
         try{
           const r = await fetch('/api/chats', {
             method:'POST', headers: this.authHeaders(false),
@@ -2279,6 +2669,32 @@ const App = {
     conv.messages.push({from:'me', text, time:"À l'instant"});
     input.value='';
     this.renderChat();
+    if(this.isDirectSupabaseReady() && this.state.userToken && this.state.currentUser?.id){
+      const me = this.state.currentUser;
+      try{
+        await this.sbRestFetch('/messages', {
+          method:'POST',
+          body: JSON.stringify({
+            id: this.sbGenId('m'),
+            conversation_id: conv.id,
+            sender_id: me.id,
+            sender_name: me.name || 'Utilisateur',
+            recipient_id: conv.withId || null,
+            text: text.slice(0, 2000),
+            kind: 'message',
+            read: false
+          })
+        });
+        await this.sbRestFetch('/conversations?id=eq.' + encodeURIComponent(conv.id), {
+          method:'PATCH',
+          body: JSON.stringify({ updated_at: new Date().toISOString() })
+        }).catch(()=>{});
+        if(conv.withId && conv.withId !== me.id){
+          this.pushNotify({ to: conv.withId, fromId: me.id, fromName: me.name, adId: conv.adId, adTitle: conv.adTitle, convId: conv.id, text, kind: 'message' });
+        }
+      }catch(e){ /* silencieux */ }
+      return;
+    }
     if(this.state.supabaseEnabled && this.state.userToken){
       try{
         await fetch('/api/chats/' + encodeURIComponent(conv.id) + '/messages', {
@@ -2321,6 +2737,8 @@ const App = {
     this.pollNotifs();
   },
   connectNotifStream(){
+    // Sur hébergement statique connecté directement à Supabase, le polling périodique remplace le SSE serveur.
+    if(this.isDirectSupabaseReady()){ this.disconnectNotifStream(); return; }
     // Canal temps réel Server-Sent Events : pousse les notifications dès leur création,
     // même quand l'onglet est en arrière-plan (pas de throttling des timers).
     if(!('EventSource' in window)) return;
@@ -2348,6 +2766,17 @@ const App = {
   async pollNotifs(){
     const me = this.state.currentUser;
     if(!me) return;
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.userToken) return;
+      try{
+        const res = await this.sbRestFetch('/notifications?select=*&user_id=eq.' + encodeURIComponent(me.id) + '&order=created_at.desc&limit=50', { method:'GET' });
+        if(!res.ok || !Array.isArray(res.data)) return;
+        this.state.notifs = res.data.map(n=>this.sbMapNotif(n));
+        this.processNotifs();
+        this.updateNotifBadge();
+      }catch(e){ /* silencieux */ }
+      return;
+    }
     try{
       const r = await fetch('/api/notifications?userId='+encodeURIComponent(me.id), { headers: this.authHeaders(false), cache:'no-store' });
       if(!r.ok) return;
@@ -2432,6 +2861,27 @@ const App = {
     }catch(e){ /* refusé ou non supporté */ }
   },
   async pushNotify(payload){
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.userToken || !payload?.to) return false;
+      try{
+        const res = await this.sbRestFetch('/notifications', {
+          method:'POST',
+          body: JSON.stringify({
+            id: this.sbGenId('n'),
+            user_id: payload.to,
+            from_id: payload.fromId || this.state.currentUser?.id || null,
+            from_name: payload.fromName || this.state.currentUser?.name || '',
+            ad_id: payload.adId || null,
+            ad_title: payload.adTitle || '',
+            conv_id: payload.convId || null,
+            text: String(payload.text || '').slice(0, 1000),
+            kind: payload.kind === 'contact' ? 'contact' : 'message',
+            read: false
+          })
+        });
+        return res.ok;
+      }catch(e){ return false; }
+    }
     try{
       const r = await fetch('/api/notifications', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
       return r.ok;
@@ -2443,6 +2893,16 @@ const App = {
     let changed = false;
     this.state.notifs.forEach(n=>{ if(n.convId===convId && !n.read){ n.read = true; changed = true; } });
     if(changed) this.updateNotifBadge();
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.userToken) return;
+      try{
+        await this.sbRestFetch('/notifications?user_id=eq.' + encodeURIComponent(me.id) + '&conv_id=eq.' + encodeURIComponent(convId), {
+          method:'PATCH',
+          body: JSON.stringify({ read: true })
+        });
+      }catch(e){}
+      return;
+    }
     try{ await fetch('/api/notifications', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ userId: me.id, convId }) }); }catch(e){}
   },
   async markAllNotifsRead(){
@@ -2450,6 +2910,16 @@ const App = {
     if(!me) return;
     this.state.notifs.forEach(n=>{ n.read = true; });
     this.updateNotifBadge();
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.userToken) return;
+      try{
+        await this.sbRestFetch('/notifications?user_id=eq.' + encodeURIComponent(me.id) + '&read=eq.false', {
+          method:'PATCH',
+          body: JSON.stringify({ read: true })
+        });
+      }catch(e){}
+      return;
+    }
     try{ await fetch('/api/notifications', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ userId: me.id }) }); }catch(e){}
   },
   updateNotifBadge(){
