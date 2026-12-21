@@ -11,15 +11,9 @@ function normalizePublicUrl(value) {
   return /^https?:\/\//i.test(trimmed) ? trimmed : '';
 }
 
-function normalizeEmail(value) {
-  const trimmed = String(value || '').trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed) ? trimmed : '';
-}
-
 const config = {
   supabaseUrl: normalizePublicUrl(process.env.VITE_SUPABASE_URL),
-  supabaseAnonKey: String(process.env.VITE_SUPABASE_ANON_KEY || '').trim(),
-  adminEmail: normalizeEmail(process.env.VITE_ADMIN_EMAIL)
+  supabaseAnonKey: String(process.env.VITE_SUPABASE_ANON_KEY || '').trim()
 };
 
 const output = `// Fichier généré automatiquement au build (uniquement clés publiques navigateur).
