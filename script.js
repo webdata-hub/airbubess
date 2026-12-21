@@ -313,7 +313,11 @@ const App = {
     simulatedRevenue: 0,
     adminTab: 'overview',
     adminAdFilter: 'all',
-    adminAuthed: false,  // session administrateur vérifiée côté serveur (jeton en sessionStorage)
+    adminAuthed: false,  // session administrateur vérifiée côté serveur (jeton en mémoire JS)
+    adminToken: null,    // jeton Bearer en mémoire uniquement (jamais persisté en storage)
+    userToken: null,     // jeton Bearer utilisateur Supabase en mémoire uniquement
+    supabaseEnabled: false,
+    authMode: 'login',   // 'login' | 'signup' (mode Supabase)
     aiOpen: false,       // panneau de l'assistante IA ouvert ?
     aiBusy: false,       // requête LLM en cours
     aiHistory: [],       // historique de conversation [{role, content}]
@@ -346,8 +350,81 @@ const App = {
       }
     });
     this.route();
+    this.loadBackendBootstrap();
     this.initNotificationSystem();
     this.initAssistant();
+  },
+  authHeaders(useAdmin){
+    const token = useAdmin ? (this.state.adminToken || this.state.userToken) : this.state.userToken;
+    const h = { 'Content-Type':'application/json' };
+    if(token) h['Authorization'] = 'Bearer ' + token;
+    return h;
+  },
+  async loadBackendBootstrap(){
+    try{
+      const cfgRes = await fetch('/api/config', { cache:'no-store' });
+      const cfg = await cfgRes.json();
+      if(!cfg || !cfg.ok || !cfg.supabaseConfigured){
+        this.state.supabaseEnabled = false;
+        return;
+      }
+      this.state.supabaseEnabled = true;
+      const bootRes = await fetch('/api/bootstrap', { headers: this.authHeaders(false), cache:'no-store' });
+      const boot = await bootRes.json();
+      if(boot && boot.ok && boot.mode === 'supabase'){
+        if(Array.isArray(boot.ads)) this.state.ads = boot.ads;
+        if(Array.isArray(boot.users)) this.state.users = boot.users;
+        if(Array.isArray(boot.banners) && boot.banners.length) this.state.banners = boot.banners;
+        if(Array.isArray(boot.creditPartners) && boot.creditPartners.length) this.state.creditPartners = boot.creditPartners;
+        if(boot.siteSettings){
+          this.state.siteSettings = {
+            ...this.FALLBACK_SITE,
+            ...boot.siteSettings,
+            social: { ...this.FALLBACK_SITE.social, ...(boot.siteSettings.social||{}) },
+            videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(boot.siteSettings.videoBanner||{}) }
+          };
+          this.applySiteSettings();
+        }
+        this.route();
+      }
+    }catch(e){ /* mode démo local si serveur hors ligne */ }
+  },
+  async loadUserSessionData(){
+    if(!this.state.supabaseEnabled || !this.state.userToken) return;
+    const headers = this.authHeaders(false);
+    try{
+      const [favRes, chatRes, adsRes] = await Promise.all([
+        fetch('/api/favorites', { headers, cache:'no-store' }),
+        fetch('/api/chats', { headers, cache:'no-store' }),
+        fetch('/api/ads', { headers, cache:'no-store' })
+      ]);
+      const favData = await favRes.json().catch(()=>null);
+      if(favData && favData.ok && Array.isArray(favData.favorites)){
+        this.state.favorites = new Set(favData.favorites);
+        this.refreshFavCount();
+      }
+      const chatData = await chatRes.json().catch(()=>null);
+      if(chatData && chatData.ok && Array.isArray(chatData.chats)){
+        this.state.chats = chatData.chats;
+      }
+      const adsData = await adsRes.json().catch(()=>null);
+      if(adsData && adsData.ok && Array.isArray(adsData.ads)){
+        this.state.ads = adsData.ads;
+      }
+    }catch(e){ /* silencieux */ }
+  },
+  async loadAdminOverview(){
+    if(!this.state.supabaseEnabled || !this.state.adminToken) return;
+    try{
+      const r = await fetch('/api/admin/overview', { headers: this.authHeaders(true), cache:'no-store' });
+      const d = await r.json();
+      if(d && d.ok && d.mode === 'supabase'){
+        if(Array.isArray(d.users)) this.state.users = d.users;
+        if(Array.isArray(d.ads)) this.state.ads = d.ads;
+        if(Array.isArray(d.reports)) this.state.reports = d.reports;
+        if(Array.isArray(d.chats)) this.state.chats = d.chats;
+      }
+    }catch(e){ /* silencieux */ }
   },
 
   route(){
@@ -768,6 +845,9 @@ const App = {
     const ad = this.state.ads.find(a=>a.id===id);
     if(!ad){ document.getElementById('app').innerHTML = `<div class="empty-state"><p>Annonce introuvable.</p></div>`; return; }
     ad.views = (ad.views||0) + 1;
+    if(this.state.supabaseEnabled){
+      fetch('/api/ads/' + encodeURIComponent(ad.id) + '/view', { method:'POST' }).catch(()=>{});
+    }
     const seller = this.userById(ad.sellerId);
     const sub = this.subById(ad.category, ad.subcategory);
     const cat = this.catById(ad.category);
@@ -867,8 +947,9 @@ const App = {
   },
 
   /* ---------- FAVORIS ---------- */
-  toggleFavorite(adId, rerenderDetail){
-    if(this.state.favorites.has(adId)){ this.state.favorites.delete(adId); this.toast('Annonce retirée des favoris'); }
+  async toggleFavorite(adId, rerenderDetail){
+    const removing = this.state.favorites.has(adId);
+    if(removing){ this.state.favorites.delete(adId); this.toast('Annonce retirée des favoris'); }
     else { this.state.favorites.add(adId); this.toast('Annonce ajoutée aux favoris ♥'); }
     this.refreshFavCount();
     const hash = location.hash.replace('#','');
@@ -876,6 +957,15 @@ const App = {
     else if(rerenderDetail) this.renderAdDetail(adId);
     else if(hash.startsWith('home')) this.renderHome();
     else if(hash.startsWith('listings')) this.renderListings();
+    if(this.state.supabaseEnabled && this.state.userToken){
+      try{
+        if(removing){
+          await fetch('/api/favorites/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(false) });
+        } else {
+          await fetch('/api/favorites', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ adId }) });
+        }
+      }catch(e){ /* silencieux */ }
+    }
   },
   refreshFavCount(){
     const n = this.state.favorites.size;
@@ -1119,10 +1209,22 @@ const App = {
       <button class="btn-primary" style="width:100%;" onclick="App.submitReport('${adId}')">Envoyer le signalement</button>
     `);
   },
-  submitReport(adId){
+  async submitReport(adId){
     const reason = document.querySelector('input[name="reportReason"]:checked').value;
     const message = document.getElementById('reportMsg').value;
-    this.state.reports.push({ id:this.uid('rep'), adId, reason, message, reporterName: this.state.currentUser?this.state.currentUser.name:'Utilisateur anonyme', createdAt:Date.now(), resolved:false });
+    const localRep = { id:this.uid('rep'), adId, reason, message, reporterName: this.state.currentUser?this.state.currentUser.name:'Utilisateur anonyme', createdAt:Date.now(), resolved:false };
+    if(this.state.supabaseEnabled){
+      try{
+        const r = await fetch('/api/reports', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ adId, reason, message }) });
+        const d = await r.json().catch(()=>null);
+        if(d && d.ok && d.report) this.state.reports.unshift(d.report);
+        else this.state.reports.push(localRep);
+      }catch(e){
+        this.state.reports.push(localRep);
+      }
+    } else {
+      this.state.reports.push(localRep);
+    }
     this.closeModal();
     this.toast("Signalement envoyé, merci ! Notre équipe va l'examiner. 🙏");
   },
@@ -1141,6 +1243,45 @@ const App = {
     this.renderLoginModal();
   },
   renderLoginModal(){
+    if(this.state.supabaseEnabled){
+      const mode = this.state.authMode || 'login';
+      this.openModal(`
+        <button class="modal-close" onclick="App.closeModal()">✕</button>
+        <h3>${mode==='signup' ? 'Créer un compte' : 'Se connecter'}</h3>
+        <p class="sub">${mode==='signup' ? 'Inscrivez-vous pour publier et gérer vos annonces.' : 'Connectez-vous à votre compte Airbubess.'}</p>
+        <div class="auth-method-tabs">
+          <button class="auth-tab ${mode==='login'?'active':''}" onclick="App.setSupabaseAuthMode('login')">Connexion</button>
+          <button class="auth-tab ${mode==='signup'?'active':''}" onclick="App.setSupabaseAuthMode('signup')">Inscription</button>
+        </div>
+        ${mode==='signup' ? `
+        <div class="form-row">
+          <label>Nom complet / Boutique</label>
+          <input type="text" id="sbAuthName" placeholder="Ex : Moussa Diop">
+        </div>
+        <div class="form-row">
+          <label>Téléphone</label>
+          <input type="tel" id="sbAuthPhone" placeholder="77 123 45 67">
+        </div>
+        <div class="form-row">
+          <label>Type de compte</label>
+          <div class="radio-cards">
+            <label><input type="radio" name="sbAccType" value="particulier" checked><span>👤 Particulier</span></label>
+            <label><input type="radio" name="sbAccType" value="pro"><span>🏪 Boutique Pro</span></label>
+          </div>
+        </div>` : ''}
+        <div class="form-row">
+          <label>Adresse email</label>
+          <input type="email" id="sbAuthEmail" placeholder="vous@exemple.com" onkeydown="if(event.key==='Enter')App.submitSupabaseAuth()">
+        </div>
+        <div class="form-row">
+          <label>Mot de passe</label>
+          <input type="password" id="sbAuthPass" placeholder="Minimum 6 caractères" onkeydown="if(event.key==='Enter')App.submitSupabaseAuth()">
+        </div>
+        <div id="sbAuthErr" class="adm-err" style="display:none;"></div>
+        <button class="btn-primary" id="sbAuthBtn" style="width:100%;" onclick="App.submitSupabaseAuth()">${mode==='signup' ? "S'inscrire" : 'Se connecter'}</button>
+      `);
+      return;
+    }
     const m = this.state.otp.method;
     this.openModal(`
       <button class="modal-close" onclick="App.closeModal()">✕</button>
@@ -1163,6 +1304,86 @@ const App = {
       </div>`}
       <button class="btn-primary" style="width:100%;" onclick="App.sendOtp()">Envoyer le code</button>
     `);
+  },
+  setSupabaseAuthMode(mode){
+    this.state.authMode = mode;
+    this.renderLoginModal();
+  },
+  async submitSupabaseAuth(){
+    const mode = this.state.authMode || 'login';
+    const email = (document.getElementById('sbAuthEmail')?.value || '').trim();
+    const password = document.getElementById('sbAuthPass')?.value || '';
+    const err = document.getElementById('sbAuthErr');
+    const btn = document.getElementById('sbAuthBtn');
+    if(!err || !btn) return;
+    err.style.display = 'none';
+    if(!email || !password){
+      err.textContent = 'Veuillez renseigner votre email et votre mot de passe.';
+      err.style.display = 'block';
+      return;
+    }
+    const payload = { email, password };
+    if(mode === 'signup'){
+      const name = (document.getElementById('sbAuthName')?.value || '').trim();
+      const phone = (document.getElementById('sbAuthPhone')?.value || '').trim();
+      const type = document.querySelector('input[name="sbAccType"]:checked')?.value || 'particulier';
+      if(!name){ err.textContent = 'Veuillez renseigner votre nom.'; err.style.display = 'block'; return; }
+      payload.name = name;
+      payload.phone = phone;
+      payload.type = type;
+    }
+    btn.disabled = true;
+    btn.textContent = '⏳ Connexion…';
+    try{
+      const r = await fetch(mode==='signup' ? '/api/auth/signup' : '/api/auth/login', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+      });
+      const d = await r.json();
+      if(!d || !d.ok){
+        err.textContent = d?.error==='account_blocked'
+          ? "Ce compte a été bloqué par l'administration."
+          : d?.error==='weak_password'
+          ? 'Le mot de passe doit contenir au moins 6 caractères.'
+          : d?.error==='invalid_credentials'
+          ? 'Email ou mot de passe incorrect.'
+          : (d?.error || 'Impossible de vous authentifier.');
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
+        return;
+      }
+      if(d.needsEmailConfirm){
+        err.style.background = '#EBF8FF';
+        err.style.borderColor = '#90CDF4';
+        err.style.color = '#1A365D';
+        err.textContent = '✉️ Compte créé ! Vérifiez votre boîte mail pour confirmer votre adresse puis connectez-vous.';
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = "S'inscrire";
+        return;
+      }
+      this.state.userToken = d.token;
+      this.state.currentUser = d.user;
+      if(d.user.role === 'admin'){
+        this.state.adminToken = d.token;
+        this.state.adminAuthed = true;
+      }
+      if(!this.state.users.some(u=>u.id===d.user.id)) this.state.users.push(d.user);
+      document.getElementById('accountLabel').textContent = (d.user.name||'Compte').split(' ')[0];
+      this.closeModal();
+      this.toast(`✅ Connecté avec succès. Bienvenue ${d.user.name} !`);
+      this._notifSeen = new Set();
+      await this.loadUserSessionData();
+      this.askPushPermission();
+      this.pollNotifs();
+      this.connectNotifStream();
+      if(this.state.otp && this.state.otp.onSuccess) this.state.otp.onSuccess();
+    }catch(e){
+      err.textContent = '⚠️ Service indisponible. Réessayez.';
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = mode==='signup' ? "S'inscrire" : 'Se connecter';
+    }
   },
   setAuthMethod(method){
     this.state.otp.method = method;
@@ -1233,7 +1454,13 @@ const App = {
     if(this.state.otp.onSuccess) this.state.otp.onSuccess();
   },
   logout(){
+    if(this.state.supabaseEnabled && this.state.userToken){
+      fetch('/api/auth/logout', { method:'POST', headers: this.authHeaders(false) }).catch(()=>{});
+    }
+    this.state.userToken = null;
     this.state.currentUser = null;
+    this.state.favorites = new Set();
+    this.refreshFavCount();
     this.state.notifs = [];
     this._notifSeen = new Set();
     this.disconnectNotifStream();
@@ -1430,14 +1657,42 @@ const App = {
   submitAd(){
     const d = this.state.postDraft;
     if(d.sellerType==='pro'){ d.shopName = (document.getElementById('fldShopName')||{}).value || d.shopName; }
-    const publish = ()=>{
+    const publish = async ()=>{
       const user = this.state.currentUser;
-      if(d.sellerType==='pro' && user.type!=='pro'){ user.type='pro'; user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`; if(d.shopName) user.name = d.shopName; }
-      const newAd = {
-        id: this.uid('ad'), title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
+      if(d.sellerType==='pro' && user.type!=='pro'){
+        user.type='pro';
+        user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`;
+        if(d.shopName) user.name = d.shopName;
+        if(this.state.supabaseEnabled && this.state.userToken){
+          fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ type:'pro', name: user.name, shopDesc: user.shopDesc }) }).catch(()=>{});
+        }
+      }
+      const payload = {
+        title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
         category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
-        photos: d.photos.length ? d.photos : [ph('Airbubess','200')], sellerId:user.id, status:'En_attente',
-        badges: user.type==='pro' ? ['pro'] : [], createdAt: Date.now(), views:0, attrs: d.attrs
+        photos: d.photos.length ? d.photos : [ph('Airbubess','200')], attrs: d.attrs
+      };
+      if(this.state.supabaseEnabled && this.state.userToken){
+        try{
+          const r = await fetch('/api/ads', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
+          const res = await r.json();
+          if(res && res.ok && res.ad){
+            this.state.ads.unshift(res.ad);
+            this.state.postDraft = null;
+            this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
+            this.go('account','annonces');
+            return;
+          }
+          this.toast("⛔ Impossible d'enregistrer l'annonce.");
+          return;
+        }catch(e){
+          this.toast('⚠️ Erreur réseau lors de la publication.');
+          return;
+        }
+      }
+      const newAd = {
+        id: this.uid('ad'), ...payload, sellerId:user.id, status:'En_attente',
+        badges: user.type==='pro' ? ['pro'] : [], createdAt: Date.now(), views:0
       };
       this.state.ads.unshift(newAd);
       this.state.postDraft = null;
@@ -1556,14 +1811,27 @@ const App = {
     this.refreshFavCount();
   },
   setAccountType(t){ this.state.currentUser.type = t; },
-  saveSettings(){
-    this.state.currentUser.name = document.getElementById('setName').value.trim() || this.state.currentUser.name;
+  async saveSettings(){
+    const newName = document.getElementById('setName').value.trim() || this.state.currentUser.name;
+    this.state.currentUser.name = newName;
+    if(this.state.supabaseEnabled && this.state.userToken){
+      try{
+        const r = await fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ name: newName, type: this.state.currentUser.type }) });
+        const d = await r.json();
+        if(d && d.ok && d.user) this.state.currentUser = d.user;
+      }catch(e){ /* silencieux */ }
+    }
     document.getElementById('accountLabel').textContent = this.state.currentUser.name.split(' ')[0];
     this.toast('Paramètres enregistrés ✅');
     this.go('account','parametres');
   },
-  deleteAd(adId){
+  async deleteAd(adId){
     if(!confirm('Supprimer définitivement cette annonce ?')) return;
+    if(this.state.supabaseEnabled && this.state.userToken){
+      try{
+        await fetch('/api/ads/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(false) });
+      }catch(e){ /* silencieux */ }
+    }
     this.state.ads = this.state.ads.filter(a=>a.id!==adId);
     this.toast('Annonce supprimée.');
     this.go('account','annonces');
@@ -1580,12 +1848,16 @@ const App = {
       </div>
     `);
   },
-  boostAd(adId, badge){
+  async boostAd(adId, badge){
     const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
     ad.createdAt = Date.now();
     if(badge && !ad.badges.includes(badge)){
       ad.badges.push(badge);
       this.state.simulatedRevenue = (this.state.simulatedRevenue||0) + (badge==='urgent' ? 1000 : 2500);
+    }
+    if(this.state.supabaseEnabled && this.state.userToken){
+      fetch('/api/ads/' + encodeURIComponent(adId), { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ bump:true, badges: ad.badges }) }).catch(()=>{});
     }
     this.closeModal();
     this.toast(badge ? `Paiement simulé effectué ✅ Badge "${badge}" activé.` : 'Votre annonce a été remontée en tête de liste ✅');
@@ -1594,19 +1866,34 @@ const App = {
 
   /* ---------- CHAT SIMULÉ ---------- */
   startChatWithAd(adId){
-    this.requireAuth(()=>{
+    this.requireAuth(async ()=>{
       const ad = this.state.ads.find(a=>a.id===adId);
       if(!ad) return;
-      const seller = this.userById(ad.sellerId);
+      const seller = this.userById(ad.sellerId) || { id: ad.sellerId, name:'Vendeur' };
       const me = this.state.currentUser;
+      const firstText = `Bonjour, je suis intéressé(e) par votre annonce : ${ad.title}`;
+      if(this.state.supabaseEnabled && this.state.userToken){
+        try{
+          const r = await fetch('/api/chats', {
+            method:'POST', headers: this.authHeaders(false),
+            body: JSON.stringify({ adId: ad.id, sellerId: ad.sellerId, adTitle: ad.title, text: firstText })
+          });
+          const d = await r.json();
+          if(d && d.ok){
+            if(Array.isArray(d.chats)) this.state.chats = d.chats;
+            this.state.activeChatId = d.convId;
+            this.toast('✅ Message envoyé — le vendeur est notifié.');
+            this.go('chat', d.convId);
+            return;
+          }
+        }catch(e){ /* fallback local */ }
+      }
       let conv = this.state.chats.find(c=>c.adId===adId);
       if(!conv){
-        const firstText = `Bonjour, je suis intéressé(e) par votre annonce : ${ad.title}`;
         conv = { id:this.uid('c'), adId:ad.id, adTitle:ad.title, withId:seller.id, withName:seller.name, messages:[
           {from:'me', text:firstText, time:"À l'instant"}
         ]};
         this.state.chats.unshift(conv);
-        // 🔔 Notification temps réel : le vendeur est alerté immédiatement de la prise de contact
         this.pushNotify({ to:seller.id, fromId:me.id, fromName:me.name, adId:ad.id, adTitle:ad.title, convId:conv.id, text:firstText, kind:'contact' });
         this.toast('✅ Prise de contact envoyée — le vendeur est notifié en temps réel.');
       }
@@ -1661,19 +1948,27 @@ const App = {
     const box = document.getElementById('chatMessages');
     if(box) box.scrollTop = box.scrollHeight;
   },
-  sendChatMessage(){
+  async sendChatMessage(){
     const input = document.getElementById('chatInput');
     const text = input.value.trim();
     if(!text) return;
     const conv = this.state.chats.find(c=>c.id===this.state.activeChatId);
+    if(!conv) return;
     conv.messages.push({from:'me', text, time:"À l'instant"});
     input.value='';
-    // 🔔 Notification temps réel au destinataire (vendeur ou acheteur)
+    this.renderChat();
+    if(this.state.supabaseEnabled && this.state.userToken){
+      try{
+        await fetch('/api/chats/' + encodeURIComponent(conv.id) + '/messages', {
+          method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ text })
+        });
+      }catch(e){ /* silencieux */ }
+      return;
+    }
     const me = this.state.currentUser;
     if(me && conv.withId && conv.withId !== me.id){
       this.pushNotify({ to:conv.withId, fromId:me.id, fromName:me.name, adId:conv.adId, adTitle:conv.adTitle, convId:conv.id, text, kind:'message' });
     }
-    this.renderChat();
     setTimeout(()=>{
       const reply = CHAT_REPLIES[Math.floor(Math.random()*CHAT_REPLIES.length)];
       conv.messages.push({from:'them', text: reply, time:"À l'instant"});
@@ -1732,7 +2027,7 @@ const App = {
     const me = this.state.currentUser;
     if(!me) return;
     try{
-      const r = await fetch('/api/notifications?userId='+encodeURIComponent(me.id), { cache:'no-store' });
+      const r = await fetch('/api/notifications?userId='+encodeURIComponent(me.id), { headers: this.authHeaders(false), cache:'no-store' });
       if(!r.ok) return;
       const data = await r.json();
       if(!data || !data.ok) return;
@@ -1816,7 +2111,7 @@ const App = {
   },
   async pushNotify(payload){
     try{
-      const r = await fetch('/api/notifications', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const r = await fetch('/api/notifications', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
       return r.ok;
     }catch(e){ return false; }
   },
@@ -1826,14 +2121,14 @@ const App = {
     let changed = false;
     this.state.notifs.forEach(n=>{ if(n.convId===convId && !n.read){ n.read = true; changed = true; } });
     if(changed) this.updateNotifBadge();
-    try{ await fetch('/api/notifications', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId: me.id, convId }) }); }catch(e){}
+    try{ await fetch('/api/notifications', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ userId: me.id, convId }) }); }catch(e){}
   },
   async markAllNotifsRead(){
     const me = this.state.currentUser;
     if(!me) return;
     this.state.notifs.forEach(n=>{ n.read = true; });
     this.updateNotifBadge();
-    try{ await fetch('/api/notifications', { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ userId: me.id }) }); }catch(e){}
+    try{ await fetch('/api/notifications', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ userId: me.id }) }); }catch(e){}
   },
   updateNotifBadge(){
     const el = document.getElementById('notifCount');
@@ -1999,13 +2294,14 @@ const App = {
     } else if(tab==='site'){
       content = this.adminSiteHTML();
     } else if(tab==='parametres'){
+      const st = this.state.siteSettings || this.FALLBACK_SITE;
       content = `
         <div class="detail-card">
-          <div class="form-row"><label>Nom du site</label><input type="text" value="Airbubess" id="admSiteName"></div>
-          <div class="form-row"><label>Email support</label><input type="text" value="support@airbubess.sn" id="admSupportEmail"></div>
-          <div class="form-row"><label class="checkbox-row"><input type="checkbox" checked> Autoriser les inscriptions Boutique Pro</label></div>
-          <div class="form-row"><label class="checkbox-row"><input type="checkbox" checked> Autoriser la connexion par email</label></div>
-          <button class="btn-primary" onclick="App.toast('Paramètres enregistrés ✅ (démo)')">Enregistrer</button>
+          <div class="form-row"><label>Nom du site</label><input type="text" value="${this.escapeHtml(st.logoName||'Airbubess')}" id="admSiteName"></div>
+          <div class="form-row"><label>Email support</label><input type="text" value="${this.escapeHtml(st.supportEmail||'support@airbubess.sn')}" id="admSupportEmail"></div>
+          <div class="form-row"><label class="checkbox-row"><input type="checkbox" id="admAllowPro" ${st.allowProSignup!==false?'checked':''}> Autoriser les inscriptions Boutique Pro</label></div>
+          <div class="form-row"><label class="checkbox-row"><input type="checkbox" id="admAllowEmail" ${st.allowEmailLogin!==false?'checked':''}> Autoriser la connexion par email</label></div>
+          <button class="btn-primary" onclick="App.saveAdminSiteParams()">Enregistrer</button>
         </div>
       `;
     }
@@ -2031,9 +2327,42 @@ const App = {
       </div>
     `;
   },
-  /* Écran de connexion administrateur — identifiant + mot de passe, zéro indice affiché */
-  renderAdminLogin(){
-    document.getElementById('app').innerHTML = `
+  /* Écran de connexion administrateur — ou configuration initiale si aucun compte admin n'est encore défini */
+  renderAdminLogin(forceSetup){
+    const appEl = document.getElementById('app');
+    if(forceSetup){
+      appEl.innerHTML = `
+        <div class="admin-login-wrap">
+          <div class="admin-login">
+            <div class="admin-login-ico">🛡️</div>
+            <h2>Configuration Administrateur</h2>
+            <p class="admin-login-sub">Aucun accès administrateur n'est encore configuré.<br>Créez votre identifiant et votre mot de passe.</p>
+            <div class="form-row">
+              <label>Identifiant (min. 3 caractères)</label>
+              <input type="text" id="admSetupLogin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')App.adminSetup()">
+            </div>
+            <div class="form-row">
+              <label>Mot de passe (min. 8 caractères)</label>
+              <div class="adm-pass-wrap">
+                <input type="password" id="admSetupPass" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminSetup()">
+                <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admSetupPass')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label>Confirmer le mot de passe</label>
+              <div class="adm-pass-wrap">
+                <input type="password" id="admSetupPass2" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminSetup()">
+                <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admSetupPass2')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
+              </div>
+            </div>
+            <div id="admLoginErr" class="adm-err" style="display:none;"></div>
+            <button class="btn-primary" id="admSetupBtn" style="width:100%;margin-top:4px;" onclick="App.adminSetup()">✅ Créer l'accès administrateur</button>
+            <p class="admin-login-note">🔒 Mot de passe haché côté serveur · configuration unique</p>
+          </div>
+        </div>`;
+      return;
+    }
+    appEl.innerHTML = `
       <div class="admin-login-wrap">
         <div class="admin-login">
           <div class="admin-login-ico">🛡️</div>
@@ -2047,7 +2376,7 @@ const App = {
             <label>Mot de passe</label>
             <div class="adm-pass-wrap">
               <input type="password" id="admPass" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminLogin()">
-              <button type="button" class="adm-eye" onclick="App.toggleAdmPass()" aria-label="Afficher ou masquer le mot de passe">👁️</button>
+              <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admPass')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
             </div>
           </div>
           <div id="admLoginErr" class="adm-err" style="display:none;"></div>
@@ -2055,28 +2384,98 @@ const App = {
           <p class="admin-login-note">🔒 Connexion chiffrée · 5 tentatives maximum · session 8 h</p>
         </div>
       </div>`;
-    // Une session valide déjà ouverte dans cet onglet ? Vérification silencieuse côté serveur.
-    this.adminVerifyToken().then(ok=>{
-      if(ok && (location.hash.replace('#','')||'').startsWith('admin')) this.renderAdmin(this.state.adminTab||'overview');
+    // Vérification de la session existante et du statut de configuration côté serveur
+    this.adminCheckStatus().then(status=>{
+      if(!(location.hash.replace('#','')||'').startsWith('admin')) return;
+      if(status && status.ok){
+        this.renderAdmin(this.state.adminTab||'overview');
+      } else if(status && status.setupRequired){
+        this.renderAdminLogin(true);
+      }
     });
   },
-  toggleAdmPass(){
-    const inp = document.getElementById('admPass');
+  toggleAdmPass(id){
+    const inp = document.getElementById(id || 'admPass');
     if(!inp) return;
     inp.type = inp.type==='password' ? 'text' : 'password';
   },
-  async adminVerifyToken(){
-    const token = sessionStorage.getItem('ab_admin_token');
-    if(!token){ this.state.adminAuthed = false; return false; }
+  async adminCheckStatus(){
+    const token = this.state.adminToken;
+    const headers = token ? { 'Authorization':'Bearer '+token } : {};
     try{
-      const r = await fetch('/api/admin-auth', { headers:{ 'Authorization':'Bearer '+token }, cache:'no-store' });
+      const r = await fetch('/api/admin-auth', { headers, cache:'no-store' });
       const d = await r.json();
       this.state.adminAuthed = !!(d && d.ok);
-      return this.state.adminAuthed;
+      if(!this.state.adminAuthed) this.state.adminToken = null;
+      return d || { ok:false, setupRequired:false };
     }catch(e){
       this.state.adminAuthed = false;
-      return false;
+      return { ok:false, setupRequired:false };
     }
+  },
+  async adminVerifyToken(){
+    if(!this.state.adminToken){ this.state.adminAuthed = false; return false; }
+    const d = await this.adminCheckStatus();
+    return !!(d && d.ok);
+  },
+  async adminSetup(){
+    const loginEl = document.getElementById('admSetupLogin');
+    const passEl = document.getElementById('admSetupPass');
+    const pass2El = document.getElementById('admSetupPass2');
+    const err = document.getElementById('admLoginErr');
+    const btn = document.getElementById('admSetupBtn');
+    if(!loginEl || !passEl || !pass2El || !err || !btn) return;
+    const login = loginEl.value.trim();
+    const password = passEl.value;
+    const password2 = pass2El.value;
+    if(login.length < 3){
+      err.textContent = "L'identifiant doit contenir au moins 3 caractères.";
+      err.style.display = 'block';
+      return;
+    }
+    if(password.length < 8){
+      err.textContent = 'Le mot de passe doit contenir au moins 8 caractères.';
+      err.style.display = 'block';
+      return;
+    }
+    if(password !== password2){
+      err.textContent = 'Les deux mots de passe ne correspondent pas.';
+      err.style.display = 'block';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '⏳ Enregistrement sécurisé…';
+    err.style.display = 'none';
+    try{
+      const r = await fetch('/api/admin-auth/setup', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ login, password })
+      });
+      const d = await r.json();
+      if(d && d.ok && d.token){
+        this.state.adminToken = d.token;
+        this.state.adminAuthed = true;
+        this.state.adminTab = 'overview';
+        this.toast('✅ Accès administrateur configuré');
+        passEl.value = '';
+        pass2El.value = '';
+        this.renderAdmin('overview');
+        return;
+      }
+      if(d && d.error==='already_configured'){
+        this.toast('ℹ️ Un accès administrateur existe déjà.');
+        this.renderAdminLogin(false);
+        return;
+      }
+      err.textContent = '⛔ Impossible de créer le compte administrateur.';
+      err.style.display = 'block';
+    }catch(e){
+      err.textContent = '⚠️ Service momentanément indisponible. Réessayez.';
+      err.style.display = 'block';
+    }
+    btn.disabled = false;
+    btn.textContent = "✅ Créer l'accès administrateur";
   },
   async adminLogin(){
     const loginEl = document.getElementById('admLogin');
@@ -2102,12 +2501,29 @@ const App = {
       });
       const d = await r.json();
       if(d && d.ok && d.token){
-        sessionStorage.setItem('ab_admin_token', d.token);
+        this.state.adminToken = d.token;
         this.state.adminAuthed = true;
         this.state.adminTab = 'overview';
+        if(d.user){
+          this.state.userToken = d.token;
+          this.state.currentUser = d.user;
+          document.getElementById('accountLabel').textContent = (d.user.name||'Admin').split(' ')[0];
+        }
         this.toast('✅ Accès administrateur accordé');
         passEl.value = '';
+        await this.loadAdminOverview();
         this.renderAdmin('overview');
+        return;
+      }
+      if(d && d.error==='not_admin'){
+        err.textContent = "⛔ Ce compte n'a pas le rôle administrateur (role = 'admin' requis dans Supabase).";
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = '🔐 Accéder au tableau de bord';
+        return;
+      }
+      if(d && d.error==='admin_not_configured'){
+        this.renderAdminLogin(true);
         return;
       }
       if(d && d.error==='locked'){
@@ -2128,11 +2544,11 @@ const App = {
     btn.textContent = '🔐 Accéder au tableau de bord';
   },
   async adminLogout(){
-    const token = sessionStorage.getItem('ab_admin_token');
+    const token = this.state.adminToken;
     if(token){
       try{ await fetch('/api/admin-auth', { method:'DELETE', headers:{ 'Authorization':'Bearer '+token } }); }catch(e){ /* silencieux */ }
     }
-    sessionStorage.removeItem('ab_admin_token');
+    this.state.adminToken = null;
     this.state.adminAuthed = false;
     this.toast('🛡️ Session administrateur fermée');
     this.renderAdmin();
@@ -2184,12 +2600,15 @@ const App = {
     this.state.adminAdFilter = f;
     this.renderAdmin('annonces');
   },
-  adminDeleteAd(adId){
+  async adminDeleteAd(adId){
     const ad = this.state.ads.find(a=>a.id===adId);
     if(!ad) return;
     if(!confirm(`Supprimer définitivement l'annonce « ${ad.title} » ? Cette action est irréversible.`)) return;
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/ads/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(true) }).catch(()=>{});
+    }
     this.state.ads = this.state.ads.filter(a=>a.id!==adId);
-    this.state.favoris = (this.state.favoris||[]).filter(id=>id!==adId);
+    this.state.favorites.delete(adId);
     this.toast('🗑️ Annonce supprimée définitivement.');
     this.renderAdmin('annonces');
   },
@@ -2299,11 +2718,40 @@ const App = {
       }).join('') : `<p style="color:var(--text-muted);font-size:13.5px;">Aucun signalement en attente. ✅</p>`}
     `;
   },
-  moderateAd(adId, status, reason){
+  async saveAdminSiteParams(){
+    const logoName = (document.getElementById('admSiteName')?.value || 'Airbubess').trim();
+    const supportEmail = (document.getElementById('admSupportEmail')?.value || '').trim();
+    const allowProSignup = Boolean(document.getElementById('admAllowPro')?.checked);
+    const allowEmailLogin = Boolean(document.getElementById('admAllowEmail')?.checked);
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      try{
+        const r = await fetch('/api/site-settings', {
+          method:'PUT', headers: this.authHeaders(true),
+          body: JSON.stringify({ logoName, supportEmail, allowProSignup, allowEmailLogin })
+        });
+        const d = await r.json();
+        if(d && d.ok && d.settings){
+          this.state.siteSettings = { ...this.FALLBACK_SITE, ...d.settings, social: { ...this.FALLBACK_SITE.social, ...(d.settings.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(d.settings.videoBanner||{}) } };
+          this.applySiteSettings();
+          this.toast('Paramètres enregistrés dans Supabase ✅');
+          return;
+        }
+      }catch(e){ /* silencieux */ }
+    }
+    this.toast('Paramètres enregistrés ✅');
+  },
+  async moderateAd(adId, status, reason){
     const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
     ad.status = status;
     if(status==='Refusee') ad.refusalReason = reason || 'Non conforme aux règles de publication.';
     else delete ad.refusalReason;
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/ads/' + encodeURIComponent(adId), {
+        method:'PATCH', headers: this.authHeaders(true),
+        body: JSON.stringify({ status, refusalReason: status==='Refusee' ? ad.refusalReason : null })
+      }).catch(()=>{});
+    }
     this.toast(`Annonce ${this.statusLabel(status).toLowerCase()}.`);
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
@@ -2312,36 +2760,63 @@ const App = {
     if(reason===null) return;
     this.moderateAd(adId, 'Refusee', reason);
   },
-  toggleAdBadge(adId, badge){
+  async toggleAdBadge(adId, badge){
     const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
     const idx = ad.badges.indexOf(badge);
     if(idx>-1) ad.badges.splice(idx,1); else ad.badges.push(badge);
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/ads/' + encodeURIComponent(adId), {
+        method:'PATCH', headers: this.authHeaders(true),
+        body: JSON.stringify({ badges: ad.badges })
+      }).catch(()=>{});
+    }
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
-  resolveReport(reportId){
+  async resolveReport(reportId){
     const r = this.state.reports.find(x=>x.id===reportId);
     if(r) r.resolved = true;
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/admin/reports/' + encodeURIComponent(reportId), {
+        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ resolved: true })
+      }).catch(()=>{});
+    }
     this.toast('Signalement traité.');
     this.renderAdmin(this.state.adminTab || 'signalements');
   },
-  toggleUserBlock(userId){
+  async toggleUserBlock(userId){
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     u.blocked = !u.blocked;
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
+        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ blocked: u.blocked })
+      }).catch(()=>{});
+    }
     this.toast(u.blocked ? `${u.name} a été bloqué.` : `${u.name} a été débloqué.`);
     this.renderAdmin('utilisateurs');
   },
-  toggleUserType(userId){
+  async toggleUserType(userId){
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     u.type = u.type==='pro' ? 'particulier' : 'pro';
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
+        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ type: u.type })
+      }).catch(()=>{});
+    }
     this.toast(`Le compte de ${u.name} est maintenant ${u.type==='pro'?'une Boutique Pro':'un compte particulier'}.`);
     this.renderAdmin('utilisateurs');
   },
-  deleteUser(userId){
+  async deleteUser(userId){
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     if(!confirm(`Supprimer définitivement le compte de ${u.name} ?`)) return;
+    if(this.state.supabaseEnabled && this.state.adminToken){
+      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
+        method:'DELETE', headers: this.authHeaders(true)
+      }).catch(()=>{});
+    }
     this.state.users = this.state.users.filter(x=>x.id!==userId);
     this.state.ads = this.state.ads.filter(a=>a.sellerId!==userId);
     this.toast('Compte supprimé.');
@@ -2350,7 +2825,7 @@ const App = {
 
   /* ---------- ADMIN : BANNIÈRES & PARTENAIRES (publicité) ---------- */
   adminHeaders(){
-    const token = sessionStorage.getItem('ab_admin_token');
+    const token = this.state.adminToken;
     return token ? { 'Content-Type':'application/json', 'Authorization':'Bearer '+token } : null;
   },
 
