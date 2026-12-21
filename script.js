@@ -313,8 +313,9 @@ const App = {
     simulatedRevenue: 0,
     adminTab: 'overview',
     adminAdFilter: 'all',
-    adminAuthed: false,  // session administrateur vérifiée côté serveur (jeton en mémoire JS)
+    adminAuthed: false,  // session administrateur vérifiée côté Supabase (jeton en mémoire JS)
     adminToken: null,    // jeton Bearer en mémoire uniquement (jamais persisté en storage)
+    adminAttempts: { count: 0, lockedUntil: 0 }, // verrouillage anti-bruteforce en mémoire
     userToken: null,     // jeton Bearer utilisateur Supabase en mémoire uniquement
     supabaseEnabled: false,
     authMode: 'login',   // 'login' | 'signup' (mode Supabase)
@@ -360,7 +361,275 @@ const App = {
     if(token) h['Authorization'] = 'Bearer ' + token;
     return h;
   },
+  /* ---------- CLIENT SUPABASE DIRECT (100 % navigateur, compatible Netlify statique) ---------- */
+  ADMIN_ALIAS_LOGIN: 'adairbubess.sn2026',
+  ADMIN_ALIAS_DEFAULT_EMAIL: 'adairbubess.sn2026@airbubess.sn',
+  ADMIN_MAX_ATTEMPTS: 5,
+  ADMIN_LOCK_MS: 15 * 60 * 1000,
+  getSupabaseConfig(){
+    const winCfg = (typeof window !== 'undefined' && window.__AIRBUBESS_CONFIG__) || {};
+    const metaUrl = document.querySelector('meta[name="supabase-url"]')?.getAttribute('content') || '';
+    const metaKey = document.querySelector('meta[name="supabase-anon-key"]')?.getAttribute('content') || '';
+    const metaAdm = document.querySelector('meta[name="supabase-admin-email"]')?.getAttribute('content') || '';
+    const supabaseUrl = String(winCfg.supabaseUrl || metaUrl || '').trim().replace(/\/+$/, '');
+    const supabaseAnonKey = String(winCfg.supabaseAnonKey || metaKey || '').trim();
+    const adminEmail = String(winCfg.adminEmail || metaAdm || '').trim().toLowerCase();
+    return { supabaseUrl, supabaseAnonKey, adminEmail };
+  },
+  isDirectSupabaseReady(){
+    const cfg = this.getSupabaseConfig();
+    return Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && /^https?:\/\//i.test(cfg.supabaseUrl));
+  },
+  resolveAdminEmail(rawLogin){
+    const clean = String(rawLogin || '').trim().toLowerCase();
+    if(!clean) return null;
+    if(clean.includes('@')){
+      return isValidEmailFormat(clean) ? clean : null;
+    }
+    if(clean === this.ADMIN_ALIAS_LOGIN){
+      const cfg = this.getSupabaseConfig();
+      if(cfg.adminEmail && isValidEmailFormat(cfg.adminEmail)) return cfg.adminEmail;
+      return this.ADMIN_ALIAS_DEFAULT_EMAIL;
+    }
+    return null;
+  },
+  sbGenId(prefix){
+    if(typeof crypto !== 'undefined' && crypto.randomUUID){
+      return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
+    }
+    return prefix + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  },
+  async sbAuthFetch(path, options, tokenOverride){
+    const cfg = this.getSupabaseConfig();
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('supabase_not_configured');
+    const opts = options || {};
+    const headers = {
+      'apikey': cfg.supabaseAnonKey,
+      'Content-Type': 'application/json',
+      ...(opts.headers || {})
+    };
+    const token = tokenOverride || null;
+    headers['Authorization'] = 'Bearer ' + (token || cfg.supabaseAnonKey);
+    const res = await fetch(cfg.supabaseUrl + '/auth/v1' + path, {
+      ...opts,
+      headers,
+      cache: 'no-store'
+    });
+    const text = await res.text();
+    let data = null;
+    if(text){
+      try{ data = JSON.parse(text); }catch{ data = { message: text }; }
+    }
+    return { ok: res.ok, status: res.status, data };
+  },
+  async sbRestFetch(path, options, useAdmin){
+    const cfg = this.getSupabaseConfig();
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('supabase_not_configured');
+    const opts = options || {};
+    const token = useAdmin ? (this.state.adminToken || this.state.userToken) : this.state.userToken;
+    const headers = {
+      'apikey': cfg.supabaseAnonKey,
+      'Authorization': 'Bearer ' + (token || cfg.supabaseAnonKey),
+      'Content-Type': 'application/json',
+      ...(opts.headers || {})
+    };
+    const res = await fetch(cfg.supabaseUrl + '/rest/v1' + path, {
+      ...opts,
+      headers,
+      cache: 'no-store'
+    });
+    if(res.status === 204) return { ok: res.ok, status: res.status, data: null };
+    const text = await res.text();
+    let data = null;
+    if(text){
+      try{ data = JSON.parse(text); }catch{ data = null; }
+    }
+    return { ok: res.ok, status: res.status, data };
+  },
+  sbMapProfile(p){
+    if(!p) return null;
+    return {
+      id: p.id,
+      name: p.name || 'Utilisateur',
+      phone: p.phone || '',
+      email: p.email || '',
+      type: p.type === 'pro' ? 'pro' : 'particulier',
+      role: p.role === 'admin' ? 'admin' : 'user',
+      blocked: Boolean(p.blocked),
+      shopDesc: p.shop_desc || '',
+      vitrinePackOn: p.vitrine_pack_on !== undefined ? Boolean(p.vitrine_pack_on) : true,
+      vitrineShares: Number(p.vitrine_shares || 0)
+    };
+  },
+  sbMapAd(a){
+    return {
+      id: a.id,
+      title: a.title || '',
+      description: a.description || '',
+      price: Number(a.price || 0),
+      gratuit: Boolean(a.gratuit),
+      category: a.category,
+      subcategory: a.subcategory,
+      region: a.region,
+      ville: a.ville,
+      quartier: a.quartier,
+      photos: Array.isArray(a.photos) ? a.photos : [],
+      sellerId: a.seller_id,
+      status: a.status || 'En_attente',
+      refusalReason: a.refusal_reason || undefined,
+      badges: Array.isArray(a.badges) ? a.badges : [],
+      views: Number(a.views || 0),
+      attrs: a.attrs && typeof a.attrs === 'object' ? a.attrs : {},
+      createdAt: a.created_at ? new Date(a.created_at).getTime() : Date.now()
+    };
+  },
+  sbMapBanner(b){
+    return {
+      id: b.id,
+      slot: b.slot || 'carrousel',
+      name: b.name || '',
+      icon: b.icon || '✨',
+      tagline: b.tagline || '',
+      cta: b.cta || 'Découvrir',
+      link: b.link || '',
+      img: b.img || null,
+      video: b.video || null,
+      c1: b.c1 || '#1565C0',
+      c2: b.c2 || '#0B7A44',
+      bgMode: b.bg_mode === 'media' ? 'media' : 'gradient',
+      order: Number(b.sort_order || 0),
+      active: b.active !== false
+    };
+  },
+  sbMapCreditPartner(p){
+    return {
+      id: p.id,
+      name: p.name || '',
+      icon: p.icon || '🏦',
+      img: p.img || null,
+      tagline: p.tagline || '',
+      rate: Number(p.rate ?? 7),
+      minAmount: Number(p.min_amount ?? 100000),
+      maxAmount: Number(p.max_amount ?? 50000000),
+      maxMonths: Number(p.max_months ?? 84),
+      cta: p.cta || 'Demander un crédit',
+      link: p.link || '',
+      c1: p.c1 || '#1565C0',
+      c2: p.c2 || '#0B7A44',
+      order: Number(p.sort_order || 0),
+      active: p.active !== false
+    };
+  },
+  sbMapSiteSettings(s){
+    if(!s) return null;
+    return {
+      logoImg: s.logo_img || null,
+      logoName: s.logo_name || 'Airbubess',
+      footerAbout: s.footer_about || '',
+      footerContact: s.footer_contact || '',
+      copyright: s.copyright || '© 2026 Airbubess — Tous droits réservés.',
+      social: s.social && typeof s.social === 'object' ? s.social : {},
+      videoBanner: s.video_banner && typeof s.video_banner === 'object' ? s.video_banner : undefined,
+      supportEmail: s.support_email || 'support@airbubess.sn',
+      allowProSignup: s.allow_pro_signup !== false,
+      allowEmailLogin: s.allow_email_login !== false
+    };
+  },
+  sbApplySiteSettingsRow(row){
+    const mapped = this.sbMapSiteSettings(row);
+    if(!mapped) return null;
+    this.state.siteSettings = {
+      ...this.FALLBACK_SITE,
+      ...mapped,
+      social: { ...this.FALLBACK_SITE.social, ...(mapped.social||{}) },
+      videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(mapped.videoBanner||{}) }
+    };
+    this.applySiteSettings();
+    return this.state.siteSettings;
+  },
+  async sbFetchBanners(useAdmin){
+    const res = await this.sbRestFetch('/banners?select=*&order=sort_order.asc', { method:'GET' }, useAdmin);
+    if(res.ok && Array.isArray(res.data)) return res.data.map(b=>this.sbMapBanner(b));
+    return null;
+  },
+  async sbFetchCreditPartners(useAdmin){
+    const res = await this.sbRestFetch('/credit_partners?select=*&order=sort_order.asc', { method:'GET' }, useAdmin);
+    if(res.ok && Array.isArray(res.data)) return res.data.map(p=>this.sbMapCreditPartner(p));
+    return null;
+  },
+  async sbLoadAdminChats(adminUserId, profilesList){
+    const convRes = await this.sbRestFetch('/conversations?select=*&order=updated_at.desc&limit=100', { method:'GET' }, true);
+    if(!convRes.ok || !Array.isArray(convRes.data) || !convRes.data.length) return [];
+    const convs = convRes.data;
+    const convIds = convs.map(c=>c.id).filter(Boolean);
+    const inFilter = convIds.map(id=>`"${String(id).replace(/"/g,'')}"`).join(',');
+    const msgRes = await this.sbRestFetch('/messages?select=*&conversation_id=in.(' + encodeURIComponent(inFilter) + ')&order=created_at.asc', { method:'GET' }, true);
+    const msgs = msgRes.ok && Array.isArray(msgRes.data) ? msgRes.data : [];
+    const nameById = new Map((profilesList||[]).map(p=>[p.id, p.name]));
+    const msgsByConv = new Map();
+    for(const m of msgs){
+      if(!msgsByConv.has(m.conversation_id)) msgsByConv.set(m.conversation_id, []);
+      msgsByConv.get(m.conversation_id).push({
+        id: m.id,
+        from: m.sender_id === adminUserId ? 'me' : 'them',
+        senderId: m.sender_id,
+        senderName: m.sender_name || nameById.get(m.sender_id) || 'Utilisateur',
+        text: m.text,
+        time: m.created_at
+          ? new Date(m.created_at).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })
+          : ''
+      });
+    }
+    return convs.map(c=>({
+      id: c.id,
+      adId: c.ad_id,
+      adTitle: c.ad_title || '',
+      buyerId: c.buyer_id,
+      sellerId: c.seller_id,
+      withId: c.buyer_id === adminUserId ? c.seller_id : c.buyer_id,
+      withName: `${nameById.get(c.buyer_id) || 'Acheteur'} ↔ ${nameById.get(c.seller_id) || 'Vendeur'}`,
+      messages: msgsByConv.get(c.id) || []
+    }));
+  },
   async loadBackendBootstrap(){
+    if(this.isDirectSupabaseReady()){
+      this.state.supabaseEnabled = true;
+      try{
+        const [adsRes, profRes, banRes, cpRes, setRes] = await Promise.all([
+          this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false),
+          this.sbRestFetch('/public_profiles?select=*&limit=200', { method:'GET' }, false),
+          this.sbRestFetch('/banners?select=*&order=sort_order.asc', { method:'GET' }, false),
+          this.sbRestFetch('/credit_partners?select=*&order=sort_order.asc', { method:'GET' }, false),
+          this.sbRestFetch('/site_settings?id=eq.default&select=*', { method:'GET' }, false)
+        ]);
+        if(adsRes.ok && Array.isArray(adsRes.data)) this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+        if(profRes.ok && Array.isArray(profRes.data)){
+          this.state.users = profRes.data.map(p=>({
+            id: p.id,
+            name: p.name || 'Utilisateur',
+            phone: p.phone || '',
+            email: '',
+            type: p.type === 'pro' ? 'pro' : 'particulier',
+            role: 'user',
+            blocked: false,
+            shopDesc: p.shop_desc || '',
+            vitrinePackOn: p.vitrine_pack_on !== false,
+            vitrineShares: Number(p.vitrine_shares || 0)
+          }));
+        }
+        if(banRes.ok && Array.isArray(banRes.data) && banRes.data.length){
+          this.state.banners = banRes.data.map(b=>this.sbMapBanner(b));
+        }
+        if(cpRes.ok && Array.isArray(cpRes.data) && cpRes.data.length){
+          this.state.creditPartners = cpRes.data.map(p=>this.sbMapCreditPartner(p));
+        }
+        if(setRes.ok && Array.isArray(setRes.data) && setRes.data[0]){
+          this.sbApplySiteSettingsRow(setRes.data[0]);
+        }
+        this.route();
+      }catch(e){ /* silencieux : conserve l'affichage par défaut */ }
+      return;
+    }
     try{
       const cfgRes = await fetch('/api/config', { cache:'no-store' });
       const cfg = await cfgRes.json();
@@ -391,6 +660,23 @@ const App = {
   },
   async loadUserSessionData(){
     if(!this.state.supabaseEnabled || !this.state.userToken) return;
+    if(this.isDirectSupabaseReady()){
+      const me = this.state.currentUser;
+      try{
+        const [favRes, adsRes] = await Promise.all([
+          me?.id ? this.sbRestFetch('/favorites?select=ad_id&user_id=eq.' + encodeURIComponent(me.id), { method:'GET' }, false) : Promise.resolve({ ok:false }),
+          this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false)
+        ]);
+        if(favRes.ok && Array.isArray(favRes.data)){
+          this.state.favorites = new Set(favRes.data.map(r=>r.ad_id));
+          this.refreshFavCount();
+        }
+        if(adsRes.ok && Array.isArray(adsRes.data)){
+          this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+        }
+      }catch(e){ /* silencieux */ }
+      return;
+    }
     const headers = this.authHeaders(false);
     try{
       const [favRes, chatRes, adsRes] = await Promise.all([
@@ -414,15 +700,39 @@ const App = {
     }catch(e){ /* silencieux */ }
   },
   async loadAdminOverview(){
-    if(!this.state.supabaseEnabled || !this.state.adminToken) return;
+    if(!this.state.adminToken || !this.isDirectSupabaseReady()) return;
     try{
-      const r = await fetch('/api/admin/overview', { headers: this.authHeaders(true), cache:'no-store' });
-      const d = await r.json();
-      if(d && d.ok && d.mode === 'supabase'){
-        if(Array.isArray(d.users)) this.state.users = d.users;
-        if(Array.isArray(d.ads)) this.state.ads = d.ads;
-        if(Array.isArray(d.reports)) this.state.reports = d.reports;
-        if(Array.isArray(d.chats)) this.state.chats = d.chats;
+      const [usersRes, adsRes, reportsRes, banners, creditPartners, setRes] = await Promise.all([
+        this.sbRestFetch('/profiles?select=*&order=created_at.desc&limit=200', { method:'GET' }, true),
+        this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=300', { method:'GET' }, true),
+        this.sbRestFetch('/reports?select=*&order=created_at.desc&limit=200', { method:'GET' }, true),
+        this.sbFetchBanners(true),
+        this.sbFetchCreditPartners(true),
+        this.sbRestFetch('/site_settings?id=eq.default&select=*', { method:'GET' }, true)
+      ]);
+      const mappedUsers = (usersRes.ok && Array.isArray(usersRes.data))
+        ? usersRes.data.map(p=>this.sbMapProfile(p))
+        : this.state.users;
+      if(usersRes.ok && Array.isArray(usersRes.data)) this.state.users = mappedUsers;
+      if(adsRes.ok && Array.isArray(adsRes.data)) this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+      if(reportsRes.ok && Array.isArray(reportsRes.data)){
+        this.state.reports = reportsRes.data.map(r=>({
+          id: r.id,
+          adId: r.ad_id,
+          reason: r.reason,
+          message: r.message,
+          reporterName: r.reporter_name,
+          createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+          resolved: Boolean(r.resolved)
+        }));
+      }
+      if(Array.isArray(banners)) this.state.banners = banners;
+      if(Array.isArray(creditPartners)) this.state.creditPartners = creditPartners;
+      if(setRes.ok && Array.isArray(setRes.data) && setRes.data[0]){
+        this.sbApplySiteSettingsRow(setRes.data[0]);
+      }
+      if(this.state.currentUser?.id){
+        this.state.chats = await this.sbLoadAdminChats(this.state.currentUser.id, mappedUsers);
       }
     }catch(e){ /* silencieux */ }
   },
@@ -517,13 +827,20 @@ const App = {
   bannerGrad(p){
     return (p.c1 && p.c2) ? `linear-gradient(120deg,${p.c1},${p.c2})` : (p.gradient || 'linear-gradient(120deg,#1565C0,#0B7A44)');
   },
-  /* Charge les bannières depuis le serveur (source : espace admin) */
+  /* Charge les bannières directement depuis Supabase (ou secours local hors ligne) */
   async loadBanners(){
-    try{
-      const r = await fetch('/api/banners', { cache:'no-store' });
-      const d = await r.json();
-      if(d && d.ok && Array.isArray(d.banners) && d.banners.length) this.state.banners = d.banners;
-    }catch(e){ /* hors ligne : valeurs de secours */ }
+    if(this.isDirectSupabaseReady()){
+      try{
+        const list = await this.sbFetchBanners(Boolean(this.state.adminToken));
+        if(Array.isArray(list) && list.length) this.state.banners = list;
+      }catch(e){ /* hors ligne : valeurs de secours */ }
+    } else {
+      try{
+        const r = await fetch('/api/banners', { cache:'no-store' });
+        const d = await r.json();
+        if(d && d.ok && Array.isArray(d.banners) && d.banners.length) this.state.banners = d.banners;
+      }catch(e){ /* hors ligne : valeurs de secours */ }
+    }
     if(!this.state.banners) this.state.banners = this.fallbackBanners();
     const view = (location.hash.replace('#','') || 'home').split(':')[0].replace(/^\//,'');
     if(view==='home') this.renderPartnerBanners();
@@ -2327,72 +2644,40 @@ const App = {
       </div>
     `;
   },
-  /* Écran de connexion administrateur — ou configuration initiale si aucun compte admin n'est encore défini */
-  renderAdminLogin(forceSetup){
+  /* Écran de connexion administrateur — 100 % côté client directement avec Supabase */
+  renderAdminLogin(){
     const appEl = document.getElementById('app');
-    if(forceSetup){
-      appEl.innerHTML = `
-        <div class="admin-login-wrap">
-          <div class="admin-login">
-            <div class="admin-login-ico">🛡️</div>
-            <h2>Configuration Administrateur</h2>
-            <p class="admin-login-sub">Aucun accès administrateur n'est encore configuré.<br>Créez votre identifiant et votre mot de passe.</p>
-            <div class="form-row">
-              <label>Identifiant (min. 3 caractères)</label>
-              <input type="text" id="admSetupLogin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')App.adminSetup()">
-            </div>
-            <div class="form-row">
-              <label>Mot de passe (min. 8 caractères)</label>
-              <div class="adm-pass-wrap">
-                <input type="password" id="admSetupPass" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminSetup()">
-                <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admSetupPass')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
-              </div>
-            </div>
-            <div class="form-row">
-              <label>Confirmer le mot de passe</label>
-              <div class="adm-pass-wrap">
-                <input type="password" id="admSetupPass2" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminSetup()">
-                <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admSetupPass2')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
-              </div>
-            </div>
-            <div id="admLoginErr" class="adm-err" style="display:none;"></div>
-            <button class="btn-primary" id="admSetupBtn" style="width:100%;margin-top:4px;" onclick="App.adminSetup()">✅ Créer l'accès administrateur</button>
-            <p class="admin-login-note">🔒 Mot de passe haché côté serveur · configuration unique</p>
-          </div>
-        </div>`;
-      return;
-    }
+    const configured = this.isDirectSupabaseReady();
     appEl.innerHTML = `
       <div class="admin-login-wrap">
         <div class="admin-login">
           <div class="admin-login-ico">🛡️</div>
           <h2>Espace Administrateur</h2>
-          <p class="admin-login-sub">Accès restreint et surveillé.<br>Authentification par identifiant et mot de passe.</p>
+          <p class="admin-login-sub">Accès restreint et surveillé.<br>Authentification directe via Supabase.</p>
           <div class="form-row">
-            <label>Identifiant</label>
-            <input type="text" id="admLogin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')App.adminLogin()">
+            <label>Identifiant ou email</label>
+            <input type="text" id="admLogin" placeholder="ADairbubess.sn2026 ou email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter')App.adminLogin()">
           </div>
           <div class="form-row">
             <label>Mot de passe</label>
             <div class="adm-pass-wrap">
-              <input type="password" id="admPass" autocomplete="new-password" onkeydown="if(event.key==='Enter')App.adminLogin()">
+              <input type="password" id="admPass" autocomplete="current-password" onkeydown="if(event.key==='Enter')App.adminLogin()">
               <button type="button" class="adm-eye" onclick="App.toggleAdmPass('admPass')" aria-label="Afficher ou masquer le mot de passe">👁️</button>
             </div>
           </div>
-          <div id="admLoginErr" class="adm-err" style="display:none;"></div>
+          <div id="admLoginErr" class="adm-err" style="display:${configured?'none':'block'};">${configured?'':"Supabase n'est pas encore configuré (variables VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY manquantes)."}</div>
           <button class="btn-primary" id="admLoginBtn" style="width:100%;margin-top:4px;" onclick="App.adminLogin()">🔐 Accéder au tableau de bord</button>
-          <p class="admin-login-note">🔒 Connexion chiffrée · 5 tentatives maximum · session 8 h</p>
+          <p class="admin-login-note">🔒 Vérification directe Supabase Auth · 5 tentatives max · session en mémoire</p>
         </div>
       </div>`;
-    // Vérification de la session existante et du statut de configuration côté serveur
-    this.adminCheckStatus().then(status=>{
-      if(!(location.hash.replace('#','')||'').startsWith('admin')) return;
-      if(status && status.ok){
-        this.renderAdmin(this.state.adminTab||'overview');
-      } else if(status && status.setupRequired){
-        this.renderAdminLogin(true);
-      }
-    });
+    if(this.state.adminToken){
+      this.adminCheckStatus().then(status=>{
+        if(!(location.hash.replace('#','')||'').startsWith('admin')) return;
+        if(status && status.ok){
+          this.renderAdmin(this.state.adminTab||'overview');
+        }
+      });
+    }
   },
   toggleAdmPass(id){
     const inp = document.getElementById(id || 'admPass');
@@ -2401,16 +2686,32 @@ const App = {
   },
   async adminCheckStatus(){
     const token = this.state.adminToken;
-    const headers = token ? { 'Authorization':'Bearer '+token } : {};
+    if(!token || !this.isDirectSupabaseReady()){
+      this.state.adminAuthed = false;
+      if(!token) this.state.adminToken = null;
+      return { ok:false, configured:this.isDirectSupabaseReady(), setupRequired:false };
+    }
     try{
-      const r = await fetch('/api/admin-auth', { headers, cache:'no-store' });
-      const d = await r.json();
-      this.state.adminAuthed = !!(d && d.ok);
-      if(!this.state.adminAuthed) this.state.adminToken = null;
-      return d || { ok:false, setupRequired:false };
+      const userRes = await this.sbAuthFetch('/user', { method:'GET' }, token);
+      if(!userRes.ok || !userRes.data?.id){
+        this.state.adminAuthed = false;
+        this.state.adminToken = null;
+        return { ok:false, configured:true, setupRequired:false };
+      }
+      const profRes = await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(userRes.data.id) + '&select=*', { method:'GET' }, true);
+      const profile = profRes.ok && Array.isArray(profRes.data) ? profRes.data[0] : null;
+      const isAdmin = Boolean(profile && !profile.blocked && profile.role === 'admin');
+      this.state.adminAuthed = isAdmin;
+      if(!isAdmin){
+        this.state.adminToken = null;
+      } else {
+        this.state.currentUser = this.sbMapProfile(profile);
+        this.state.supabaseEnabled = true;
+      }
+      return { ok:isAdmin, configured:true, setupRequired:false, user: isAdmin ? this.state.currentUser : null };
     }catch(e){
       this.state.adminAuthed = false;
-      return { ok:false, setupRequired:false };
+      return { ok:false, configured:true, setupRequired:false };
     }
   },
   async adminVerifyToken(){
@@ -2418,126 +2719,120 @@ const App = {
     const d = await this.adminCheckStatus();
     return !!(d && d.ok);
   },
-  async adminSetup(){
-    const loginEl = document.getElementById('admSetupLogin');
-    const passEl = document.getElementById('admSetupPass');
-    const pass2El = document.getElementById('admSetupPass2');
-    const err = document.getElementById('admLoginErr');
-    const btn = document.getElementById('admSetupBtn');
-    if(!loginEl || !passEl || !pass2El || !err || !btn) return;
-    const login = loginEl.value.trim();
-    const password = passEl.value;
-    const password2 = pass2El.value;
-    if(login.length < 3){
-      err.textContent = "L'identifiant doit contenir au moins 3 caractères.";
-      err.style.display = 'block';
-      return;
-    }
-    if(password.length < 8){
-      err.textContent = 'Le mot de passe doit contenir au moins 8 caractères.';
-      err.style.display = 'block';
-      return;
-    }
-    if(password !== password2){
-      err.textContent = 'Les deux mots de passe ne correspondent pas.';
-      err.style.display = 'block';
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = '⏳ Enregistrement sécurisé…';
-    err.style.display = 'none';
-    try{
-      const r = await fetch('/api/admin-auth/setup', {
-        method:'POST',
-        headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ login, password })
-      });
-      const d = await r.json();
-      if(d && d.ok && d.token){
-        this.state.adminToken = d.token;
-        this.state.adminAuthed = true;
-        this.state.adminTab = 'overview';
-        this.toast('✅ Accès administrateur configuré');
-        passEl.value = '';
-        pass2El.value = '';
-        this.renderAdmin('overview');
-        return;
-      }
-      if(d && d.error==='already_configured'){
-        this.toast('ℹ️ Un accès administrateur existe déjà.');
-        this.renderAdminLogin(false);
-        return;
-      }
-      err.textContent = '⛔ Impossible de créer le compte administrateur.';
-      err.style.display = 'block';
-    }catch(e){
-      err.textContent = '⚠️ Service momentanément indisponible. Réessayez.';
-      err.style.display = 'block';
-    }
-    btn.disabled = false;
-    btn.textContent = "✅ Créer l'accès administrateur";
-  },
   async adminLogin(){
     const loginEl = document.getElementById('admLogin');
     const passEl = document.getElementById('admPass');
     const err = document.getElementById('admLoginErr');
     const btn = document.getElementById('admLoginBtn');
     if(!loginEl || !passEl || !err || !btn) return;
-    const login = loginEl.value.trim();
+    const rawLogin = loginEl.value.trim();
     const password = passEl.value;
-    if(!login || !password){
-      err.textContent = 'Veuillez saisir votre identifiant et votre mot de passe.';
+    if(!rawLogin || !password){
+      err.textContent = 'Veuillez saisir votre identifiant (ou email) et votre mot de passe.';
+      err.style.display = 'block';
+      return;
+    }
+    if(!this.isDirectSupabaseReady()){
+      err.textContent = "⚠️ Supabase n'est pas configuré. Définissez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY dans vos variables Netlify puis relancez le déploiement.";
+      err.style.display = 'block';
+      return;
+    }
+    const now = Date.now();
+    const attempts = this.state.adminAttempts || (this.state.adminAttempts = { count:0, lockedUntil:0 });
+    if(attempts.lockedUntil > now){
+      const min = Math.max(1, Math.ceil((attempts.lockedUntil - now)/60000));
+      err.textContent = '⛔ Trop de tentatives échouées. Accès temporairement verrouillé. Réessayez dans ' + min + ' min.';
+      err.style.display = 'block';
+      return;
+    }
+    const email = this.resolveAdminEmail(rawLogin);
+    if(!email){
+      attempts.count += 1;
+      if(attempts.count >= this.ADMIN_MAX_ATTEMPTS){
+        attempts.count = 0;
+        attempts.lockedUntil = now + this.ADMIN_LOCK_MS;
+        err.textContent = '⛔ Trop de tentatives échouées. Accès temporairement verrouillé. Réessayez dans 15 min.';
+      } else {
+        err.textContent = '⛔ Identifiant invalide. Utilisez ADairbubess.sn2026 ou votre email administrateur. Tentatives restantes : ' + (this.ADMIN_MAX_ATTEMPTS - attempts.count) + '.';
+      }
       err.style.display = 'block';
       return;
     }
     btn.disabled = true;
-    btn.textContent = '⏳ Vérification sécurisée…';
+    btn.textContent = '⏳ Vérification Supabase…';
     err.style.display = 'none';
     try{
-      const r = await fetch('/api/admin-auth', {
+      const authRes = await this.sbAuthFetch('/token?grant_type=password', {
         method:'POST',
-        headers:{ 'Content-Type':'application/json' },
-        body: JSON.stringify({ login, password })
+        body: JSON.stringify({ email, password })
       });
-      const d = await r.json();
-      if(d && d.ok && d.token){
-        this.state.adminToken = d.token;
-        this.state.adminAuthed = true;
-        this.state.adminTab = 'overview';
-        if(d.user){
-          this.state.userToken = d.token;
-          this.state.currentUser = d.user;
-          document.getElementById('accountLabel').textContent = (d.user.name||'Admin').split(' ')[0];
+      if(!authRes.ok || !authRes.data?.access_token || !authRes.data?.user?.id){
+        attempts.count += 1;
+        if(attempts.count >= this.ADMIN_MAX_ATTEMPTS){
+          attempts.count = 0;
+          attempts.lockedUntil = now + this.ADMIN_LOCK_MS;
+          err.textContent = '⛔ Trop de tentatives échouées. Accès temporairement verrouillé. Réessayez dans 15 min.';
+          btn.disabled = true;
+          setTimeout(()=>{ if(btn.isConnected){ btn.disabled=false; btn.textContent='🔐 Accéder au tableau de bord'; } }, Math.min(this.ADMIN_LOCK_MS, 300000));
+        } else {
+          const left = this.ADMIN_MAX_ATTEMPTS - attempts.count;
+          const usedAlias = rawLogin.toLowerCase() === this.ADMIN_ALIAS_LOGIN && !this.getSupabaseConfig().adminEmail;
+          err.textContent = usedAlias
+            ? `⛔ Identifiants incorrects. Si votre compte admin utilise un autre email, saisissez cet email directement (ou configurez VITE_ADMIN_EMAIL). Tentatives restantes : ${left}.`
+            : `⛔ Identifiants incorrects. Tentatives restantes avant verrouillage : ${left}.`;
         }
-        this.toast('✅ Accès administrateur accordé');
-        passEl.value = '';
-        await this.loadAdminOverview();
-        this.renderAdmin('overview');
-        return;
-      }
-      if(d && d.error==='not_admin'){
-        err.textContent = "⛔ Ce compte n'a pas le rôle administrateur (role = 'admin' requis dans Supabase).";
         err.style.display = 'block';
         btn.disabled = false;
         btn.textContent = '🔐 Accéder au tableau de bord';
         return;
       }
-      if(d && d.error==='admin_not_configured'){
-        this.renderAdminLogin(true);
+
+      const token = authRes.data.access_token;
+      const userId = authRes.data.user.id;
+      const cfg = this.getSupabaseConfig();
+      const profRes = await fetch(
+        cfg.supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(userId) + '&select=*',
+        {
+          method:'GET',
+          headers:{
+            'apikey': cfg.supabaseAnonKey,
+            'Authorization': 'Bearer ' + token,
+            'Content-Type': 'application/json'
+          },
+          cache:'no-store'
+        }
+      );
+      const profData = await profRes.json().catch(()=>null);
+      const profileRow = Array.isArray(profData) ? profData[0] : null;
+      if(!profileRow || profileRow.blocked || profileRow.role !== 'admin'){
+        await this.sbAuthFetch('/logout', { method:'POST' }, token).catch(()=>{});
+        err.textContent = profileRow?.blocked
+          ? '⛔ Ce compte administrateur est bloqué.'
+          : "⛔ Ce compte n'a pas le rôle administrateur (role = 'admin' requis dans public.profiles sur Supabase).";
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = '🔐 Accéder au tableau de bord';
         return;
       }
-      if(d && d.error==='locked'){
-        const min = Math.max(1, Math.ceil((d.retryAfter||60000)/60000));
-        err.textContent = '⛔ Trop de tentatives échouées. Accès temporairement verrouillé. Réessayez dans ' + min + ' min.';
-        btn.disabled = true;
-        setTimeout(()=>{ if(btn.isConnected){ btn.disabled=false; btn.textContent='🔐 Accéder au tableau de bord'; } }, Math.min(d.retryAfter||60000, 300000));
-      } else {
-        err.textContent = '⛔ Identifiants incorrects.';
-        if(d && typeof d.attemptsLeft === 'number') err.textContent += ' Tentatives restantes avant verrouillage : ' + d.attemptsLeft + '.';
-      }
-      err.style.display = 'block';
+
+      attempts.count = 0;
+      attempts.lockedUntil = 0;
+      const mappedAdmin = this.sbMapProfile(profileRow);
+      this.state.supabaseEnabled = true;
+      this.state.adminToken = token;
+      this.state.adminAuthed = true;
+      this.state.adminTab = 'overview';
+      this.state.userToken = token;
+      this.state.currentUser = mappedAdmin;
+      const accLabel = document.getElementById('accountLabel');
+      if(accLabel) accLabel.textContent = (mappedAdmin.name || 'Admin').split(' ')[0];
+      this.toast('✅ Accès administrateur accordé');
+      passEl.value = '';
+      await this.loadAdminOverview();
+      this.renderAdmin('overview');
+      return;
     }catch(e){
-      err.textContent = '⚠️ Service de connexion momentanément indisponible. Réessayez.';
+      err.textContent = '⚠️ Impossible de joindre Supabase. Vérifiez votre connexion internet et la configuration VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY.';
       err.style.display = 'block';
     }
     btn.disabled = false;
@@ -2545,8 +2840,14 @@ const App = {
   },
   async adminLogout(){
     const token = this.state.adminToken;
-    if(token){
-      try{ await fetch('/api/admin-auth', { method:'DELETE', headers:{ 'Authorization':'Bearer '+token } }); }catch(e){ /* silencieux */ }
+    if(token && this.isDirectSupabaseReady()){
+      try{ await this.sbAuthFetch('/logout', { method:'POST' }, token); }catch(e){ /* silencieux */ }
+    }
+    if(token && this.state.userToken === token){
+      this.state.userToken = null;
+      this.state.currentUser = null;
+      const accLabel = document.getElementById('accountLabel');
+      if(accLabel) accLabel.textContent = 'Se connecter';
     }
     this.state.adminToken = null;
     this.state.adminAuthed = false;
@@ -2604,8 +2905,8 @@ const App = {
     const ad = this.state.ads.find(a=>a.id===adId);
     if(!ad) return;
     if(!confirm(`Supprimer définitivement l'annonce « ${ad.title} » ? Cette action est irréversible.`)) return;
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/ads/' + encodeURIComponent(adId), { method:'DELETE', headers: this.authHeaders(true) }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), { method:'DELETE' }, true).catch(()=>{});
     }
     this.state.ads = this.state.ads.filter(a=>a.id!==adId);
     this.state.favorites.delete(adId);
@@ -2723,16 +3024,21 @@ const App = {
     const supportEmail = (document.getElementById('admSupportEmail')?.value || '').trim();
     const allowProSignup = Boolean(document.getElementById('admAllowPro')?.checked);
     const allowEmailLogin = Boolean(document.getElementById('admAllowEmail')?.checked);
-    if(this.state.supabaseEnabled && this.state.adminToken){
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
       try{
-        const r = await fetch('/api/site-settings', {
-          method:'PUT', headers: this.authHeaders(true),
-          body: JSON.stringify({ logoName, supportEmail, allowProSignup, allowEmailLogin })
-        });
-        const d = await r.json();
-        if(d && d.ok && d.settings){
-          this.state.siteSettings = { ...this.FALLBACK_SITE, ...d.settings, social: { ...this.FALLBACK_SITE.social, ...(d.settings.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(d.settings.videoBanner||{}) } };
-          this.applySiteSettings();
+        const res = await this.sbRestFetch('/site_settings?on_conflict=id', {
+          method:'POST',
+          headers:{ 'Prefer':'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify({
+            id:'default',
+            logo_name: logoName.slice(0, 60),
+            support_email: supportEmail.slice(0, 120),
+            allow_pro_signup: allowProSignup,
+            allow_email_login: allowEmailLogin
+          })
+        }, true);
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.sbApplySiteSettingsRow(res.data[0]);
           this.toast('Paramètres enregistrés dans Supabase ✅');
           return;
         }
@@ -2746,11 +3052,11 @@ const App = {
     ad.status = status;
     if(status==='Refusee') ad.refusalReason = reason || 'Non conforme aux règles de publication.';
     else delete ad.refusalReason;
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/ads/' + encodeURIComponent(adId), {
-        method:'PATCH', headers: this.authHeaders(true),
-        body: JSON.stringify({ status, refusalReason: status==='Refusee' ? ad.refusalReason : null })
-      }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), {
+        method:'PATCH',
+        body: JSON.stringify({ status, refusal_reason: status==='Refusee' ? ad.refusalReason : null })
+      }, true).catch(()=>{});
     }
     this.toast(`Annonce ${this.statusLabel(status).toLowerCase()}.`);
     this.renderAdmin(this.state.adminTab || 'annonces');
@@ -2765,21 +3071,22 @@ const App = {
     if(!ad) return;
     const idx = ad.badges.indexOf(badge);
     if(idx>-1) ad.badges.splice(idx,1); else ad.badges.push(badge);
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/ads/' + encodeURIComponent(adId), {
-        method:'PATCH', headers: this.authHeaders(true),
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), {
+        method:'PATCH',
         body: JSON.stringify({ badges: ad.badges })
-      }).catch(()=>{});
+      }, true).catch(()=>{});
     }
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
   async resolveReport(reportId){
     const r = this.state.reports.find(x=>x.id===reportId);
     if(r) r.resolved = true;
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/admin/reports/' + encodeURIComponent(reportId), {
-        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ resolved: true })
-      }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/reports?id=eq.' + encodeURIComponent(reportId), {
+        method:'PATCH',
+        body: JSON.stringify({ resolved: true })
+      }, true).catch(()=>{});
     }
     this.toast('Signalement traité.');
     this.renderAdmin(this.state.adminTab || 'signalements');
@@ -2788,10 +3095,11 @@ const App = {
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     u.blocked = !u.blocked;
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
-        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ blocked: u.blocked })
-      }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(userId), {
+        method:'PATCH',
+        body: JSON.stringify({ blocked: u.blocked })
+      }, true).catch(()=>{});
     }
     this.toast(u.blocked ? `${u.name} a été bloqué.` : `${u.name} a été débloqué.`);
     this.renderAdmin('utilisateurs');
@@ -2800,10 +3108,11 @@ const App = {
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     u.type = u.type==='pro' ? 'particulier' : 'pro';
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
-        method:'PATCH', headers: this.authHeaders(true), body: JSON.stringify({ type: u.type })
-      }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(userId), {
+        method:'PATCH',
+        body: JSON.stringify({ type: u.type })
+      }, true).catch(()=>{});
     }
     this.toast(`Le compte de ${u.name} est maintenant ${u.type==='pro'?'une Boutique Pro':'un compte particulier'}.`);
     this.renderAdmin('utilisateurs');
@@ -2812,10 +3121,8 @@ const App = {
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     if(!confirm(`Supprimer définitivement le compte de ${u.name} ?`)) return;
-    if(this.state.supabaseEnabled && this.state.adminToken){
-      await fetch('/api/admin/users/' + encodeURIComponent(userId), {
-        method:'DELETE', headers: this.authHeaders(true)
-      }).catch(()=>{});
+    if(this.isDirectSupabaseReady() && this.state.adminToken){
+      await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(userId), { method:'DELETE' }, true).catch(()=>{});
     }
     this.state.users = this.state.users.filter(x=>x.id!==userId);
     this.state.ads = this.state.ads.filter(a=>a.sellerId!==userId);
@@ -3031,48 +3338,50 @@ const App = {
     const c1 = document.getElementById('bn_g1')?.value || '';
     const c2 = document.getElementById('bn_g2')?.value || '';
     const onlyC1 = !!document.getElementById('bn_g_only1')?.checked;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     if(!confirm(`Appliquer ce dégradé à TOUTES les bannières (${onlyC1 ? 'couleur 1 seulement' : 'couleurs 1 et 2'}) ?`)) return;
     try{
-      const r = await fetch('/api/banners', {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({ applyAll:true, c1, c2, onlyC1 })
-      });
-      const d = await r.json();
-      if(d && d.ok){
-        this.state.banners = d.banners;
-        this.state.bnGlobalOpen = false;
-        this.toast(onlyC1 ? 'Couleur 1 appliquée à toutes les bannières ✅' : 'Dégradé appliqué à toutes les bannières ✅');
-        this.adminRefreshBanners();
-      } else {
-        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'application globale.");
+      if(this.isDirectSupabaseReady()){
+        const updateObj = onlyC1 ? { c1 } : { c1, c2 };
+        const res = await this.sbRestFetch('/banners?id=not.is.null', { method:'PATCH', body: JSON.stringify(updateObj) }, true);
+        if(res.ok){
+          const list = await this.sbFetchBanners(true);
+          if(list) this.state.banners = list;
+          this.state.bnGlobalOpen = false;
+          this.toast(onlyC1 ? 'Couleur 1 appliquée à toutes les bannières ✅' : 'Dégradé appliqué à toutes les bannières ✅');
+          this.adminRefreshBanners();
+          return;
+        }
+        this.toast("Échec de l'application globale.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
   /* Mode d'affichage global : 'gradient' (média en médaillon sur les couleurs)
      ou 'media' (média plein, sans dégradé) — appliqué à TOUTES les bannières */
   async adminBannerModeAll(mode){
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     const label = mode==='media' ? 'SANS dégradé (média plein, sans couleurs)' : 'AVEC dégradé (média en médaillon sur les couleurs)';
     if(!confirm(`Appliquer le mode ${label} à TOUTES les bannières ?`)) return;
     try{
-      const r = await fetch('/api/banners', {
-        method: 'PATCH',
-        headers,
-        body: JSON.stringify({ bgModeAll: mode })
-      });
-      const d = await r.json();
-      if(d && d.ok){
-        this.state.banners = d.banners;
-        this.toast(mode==='media' ? 'Mode « Sans dégradé » appliqué à toutes les bannières ✅' : 'Mode « Avec dégradé » appliqué à toutes les bannières ✅');
-        this.adminRefreshBanners();
-      } else {
-        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'application du mode.");
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/banners?id=not.is.null', {
+          method:'PATCH',
+          body: JSON.stringify({ bg_mode: mode==='media' ? 'media' : 'gradient' })
+        }, true);
+        if(res.ok){
+          const list = await this.sbFetchBanners(true);
+          if(list) this.state.banners = list;
+          this.toast(mode==='media' ? 'Mode « Sans dégradé » appliqué à toutes les bannières ✅' : 'Mode « Avec dégradé » appliqué à toutes les bannières ✅');
+          this.adminRefreshBanners();
+          return;
+        }
+        this.toast("Échec de l'application du mode.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
@@ -3177,38 +3486,65 @@ const App = {
       video: this.state.bnVideoDraft === '' ? null : this.state.bnVideoDraft,
       bgMode: document.getElementById('bn_bgmode')?.value || 'gradient'
     };
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     const isEdit = this.state.bnEditorId && this.state.bnEditorId !== 'new';
     try{
-      const r = await fetch('/api/banners', {
-        method: isEdit ? 'PUT' : 'POST',
-        headers,
-        body: JSON.stringify(isEdit ? { ...body, id: this.state.bnEditorId } : body)
-      });
-      const d = await r.json();
-      if(d && d.ok){
-        this.state.banners = d.banners;
-        this.state.bnEditorId = null;
-        this.state.bnImgDraft = null;
-        this.toast(isEdit ? 'Bannière mise à jour ✅' : 'Partenaire ajouté ✅');
-        this.adminRefreshBanners();
-      } else {
-        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      if(this.isDirectSupabaseReady()){
+        const row = {
+          slot: ['gauche','droit','carrousel'].includes(body.slot) ? body.slot : 'carrousel',
+          name: body.name.slice(0, 120),
+          icon: (body.icon || '').slice(0, 16),
+          tagline: body.tagline.slice(0, 300),
+          cta: body.cta.slice(0, 80),
+          link: body.link.slice(0, 500),
+          c1: body.c1.slice(0, 20),
+          c2: body.c2.slice(0, 20),
+          bg_mode: body.bgMode === 'media' ? 'media' : 'gradient',
+          active: body.active !== false
+        };
+        if(body.img !== undefined) row.img = body.img;
+        if(body.video !== undefined) row.video = body.video;
+        let res;
+        if(isEdit){
+          res = await this.sbRestFetch('/banners?id=eq.' + encodeURIComponent(this.state.bnEditorId), { method:'PATCH', body: JSON.stringify(row) }, true);
+        } else {
+          row.id = this.sbGenId('b');
+          row.sort_order = (this.state.banners || []).length;
+          res = await this.sbRestFetch('/banners', { method:'POST', body: JSON.stringify(row) }, true);
+        }
+        if(res.ok){
+          const list = await this.sbFetchBanners(true);
+          if(list) this.state.banners = list;
+          this.state.bnEditorId = null;
+          this.state.bnImgDraft = null;
+          this.state.bnVideoDraft = null;
+          this.toast(isEdit ? 'Bannière mise à jour ✅' : 'Partenaire ajouté ✅');
+          this.adminRefreshBanners();
+          return;
+        }
+        this.toast("Échec de l'enregistrement.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
   async adminBannerDelete(id){
     const b = (this.state.banners||[]).find(x=>x.id===id);
     if(!confirm(`Supprimer la bannière « ${b ? b.name : '?'} » ?`)) return;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/banners?id='+encodeURIComponent(id), { method:'DELETE', headers });
-      const d = await r.json();
-      if(d && d.ok){ this.state.banners = d.banners; this.toast('Bannière supprimée.'); this.adminRefreshBanners(); }
-      else this.toast('Suppression impossible.');
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/banners?id=eq.' + encodeURIComponent(id), { method:'DELETE' }, true);
+        if(res.ok){
+          const list = await this.sbFetchBanners(true);
+          if(list) this.state.banners = list;
+          this.toast('Bannière supprimée.');
+          this.adminRefreshBanners();
+          return;
+        }
+      }
+      this.toast('Suppression impossible.');
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
@@ -3218,25 +3554,40 @@ const App = {
     const j = i + dir;
     if(i<0 || j<0 || j>=list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/banners', { method:'PATCH', headers, body: JSON.stringify({ order: list.map(b=>b.id) }) });
-      const d = await r.json();
-      if(d && d.ok){ this.state.banners = d.banners; this.adminRefreshBanners(); }
+      if(this.isDirectSupabaseReady()){
+        await Promise.all(list.map((b, idx)=>this.sbRestFetch('/banners?id=eq.' + encodeURIComponent(b.id), {
+          method:'PATCH',
+          body: JSON.stringify({ sort_order: idx })
+        }, true)));
+        const fresh = await this.sbFetchBanners(true);
+        if(fresh) this.state.banners = fresh;
+        this.adminRefreshBanners();
+        return;
+      }
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
   async adminBannerToggle(id){
     const b = (this.state.banners||[]).find(x=>x.id===id);
     if(!b) return;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/banners', { method:'PUT', headers, body: JSON.stringify({ id, active: !b.active }) });
-      const d = await r.json();
-      if(d && d.ok){ this.state.banners = d.banners; this.toast(b.active ? 'Bannière masquée du site.' : 'Bannière affichée sur le site.'); this.adminRefreshBanners(); }
-      else this.toast('Action impossible.');
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/banners?id=eq.' + encodeURIComponent(id), {
+          method:'PATCH',
+          body: JSON.stringify({ active: !b.active })
+        }, true);
+        if(res.ok){
+          const fresh = await this.sbFetchBanners(true);
+          if(fresh) this.state.banners = fresh;
+          this.toast(b.active ? 'Bannière masquée du site.' : 'Bannière affichée sur le site.');
+          this.adminRefreshBanners();
+          return;
+        }
+      }
+      this.toast('Action impossible.');
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
@@ -3250,11 +3601,18 @@ const App = {
   ],
 
   async loadCreditPartners(){
-    try{
-      const r = await fetch('/api/credit-partners', { cache:'no-store' });
-      const d = await r.json();
-      if(d && d.ok && Array.isArray(d.creditPartners) && d.creditPartners.length) this.state.creditPartners = d.creditPartners;
-    }catch(e){ /* hors ligne : valeurs de secours */ }
+    if(this.isDirectSupabaseReady()){
+      try{
+        const list = await this.sbFetchCreditPartners(Boolean(this.state.adminToken));
+        if(Array.isArray(list) && list.length) this.state.creditPartners = list;
+      }catch(e){ /* hors ligne : valeurs de secours */ }
+    } else {
+      try{
+        const r = await fetch('/api/credit-partners', { cache:'no-store' });
+        const d = await r.json();
+        if(d && d.ok && Array.isArray(d.creditPartners) && d.creditPartners.length) this.state.creditPartners = d.creditPartners;
+      }catch(e){ /* hors ligne : valeurs de secours */ }
+    }
     if(!this.state.creditPartners) this.state.creditPartners = this.FALLBACK_CREDIT.map(p=>({...p}));
   },
 
@@ -3282,14 +3640,23 @@ const App = {
 
   /* Charge les réglages du site (logo, nom, textes, réseaux sociaux) */
   async loadSiteSettings(){
-    try{
-      const r = await fetch('/api/site-settings', { cache:'no-store' });
-      const d = await r.json();
-      if(d && d.ok && d.settings){
-        const s = d.settings;
-        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
-      }
-    }catch(e){ /* hors ligne : valeurs d'origine */ }
+    if(this.isDirectSupabaseReady()){
+      try{
+        const res = await this.sbRestFetch('/site_settings?id=eq.default&select=*', { method:'GET' }, false);
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.sbApplySiteSettingsRow(res.data[0]);
+        }
+      }catch(e){ /* hors ligne : valeurs d'origine */ }
+    } else {
+      try{
+        const r = await fetch('/api/site-settings', { cache:'no-store' });
+        const d = await r.json();
+        if(d && d.ok && d.settings){
+          const s = d.settings;
+          this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
+        }
+      }catch(e){ /* hors ligne : valeurs d'origine */ }
+    }
     if(!this.state.siteSettings) this.state.siteSettings = JSON.parse(JSON.stringify(this.FALLBACK_SITE));
     this.applySiteSettings();
     // La bannière YouTube vit dans la page d'accueil (#app) : re-rendu si l'utilisateur y est déjà.
@@ -3713,48 +4080,85 @@ const App = {
       c2: document.getElementById('cp_c2')?.value||'#0B7A44'
     };
     if(this.state.cpImgDraft!==null) body.img = this.state.cpImgDraft==='' ? null : this.state.cpImgDraft;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     const isEdit = this.state.cpEditorId && this.state.cpEditorId!=='new';
     try{
-      const r = await fetch('/api/credit-partners', {
-        method: isEdit?'PUT':'POST', headers,
-        body: JSON.stringify(isEdit?{...body, id:this.state.cpEditorId}:body)
-      });
-      const d = await r.json();
-      if(d && d.ok){
-        this.state.creditPartners = d.creditPartners;
-        this.state.cpEditorId = null;
-        this.state.cpImgDraft = null;
-        this.toast(isEdit?'Partenaire mis à jour ✅':'Partenaire ajouté ✅');
-        this.renderAdmin('credit');
-      } else {
-        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      if(this.isDirectSupabaseReady()){
+        const row = {
+          name: body.name.slice(0, 120),
+          icon: (body.icon || '🏦').slice(0, 16),
+          tagline: body.tagline.slice(0, 300),
+          rate: Number(body.rate || 0),
+          min_amount: Math.max(0, Math.round(Number(body.minAmount || 0))),
+          max_amount: Math.max(0, Math.round(Number(body.maxAmount || 0))),
+          max_months: Math.max(1, Math.round(Number(body.maxMonths || 60))),
+          cta: body.cta.slice(0, 80),
+          link: body.link.slice(0, 500),
+          c1: body.c1.slice(0, 20),
+          c2: body.c2.slice(0, 20)
+        };
+        if(body.img !== undefined) row.img = body.img;
+        let res;
+        if(isEdit){
+          res = await this.sbRestFetch('/credit_partners?id=eq.' + encodeURIComponent(this.state.cpEditorId), { method:'PATCH', body: JSON.stringify(row) }, true);
+        } else {
+          row.id = this.sbGenId('cp');
+          row.sort_order = (this.state.creditPartners || []).length;
+          row.active = true;
+          res = await this.sbRestFetch('/credit_partners', { method:'POST', body: JSON.stringify(row) }, true);
+        }
+        if(res.ok){
+          const fresh = await this.sbFetchCreditPartners(true);
+          if(fresh) this.state.creditPartners = fresh;
+          this.state.cpEditorId = null;
+          this.state.cpImgDraft = null;
+          this.toast(isEdit?'Partenaire mis à jour ✅':'Partenaire ajouté ✅');
+          this.renderAdmin('credit');
+          return;
+        }
+        this.toast("Échec de l'enregistrement.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
   async adminCreditToggle(id){
     const b = (this.state.creditPartners||[]).find(x=>x.id===id);
     if(!b) return;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/credit-partners', { method:'PUT', headers, body: JSON.stringify({ id, active: !b.active }) });
-      const d = await r.json();
-      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.toast(b.active?'Partenaire désactivé — retiré du simulateur.':'Partenaire activé.'); this.renderAdmin('credit'); }
-      else this.toast('Action impossible.');
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/credit_partners?id=eq.' + encodeURIComponent(id), {
+          method:'PATCH',
+          body: JSON.stringify({ active: !b.active })
+        }, true);
+        if(res.ok){
+          const fresh = await this.sbFetchCreditPartners(true);
+          if(fresh) this.state.creditPartners = fresh;
+          this.toast(b.active?'Partenaire désactivé — retiré du simulateur.':'Partenaire activé.');
+          this.renderAdmin('credit');
+          return;
+        }
+      }
+      this.toast('Action impossible.');
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
   async adminCreditDelete(id){
     const b = (this.state.creditPartners||[]).find(x=>x.id===id);
     if(!confirm(`Supprimer le partenaire « ${b?b.name:'?'} » ?`)) return;
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/credit-partners?id='+encodeURIComponent(id), { method:'DELETE', headers });
-      const d = await r.json();
-      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.toast('Partenaire supprimé.'); this.renderAdmin('credit'); }
-      else this.toast('Suppression impossible.');
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/credit_partners?id=eq.' + encodeURIComponent(id), { method:'DELETE' }, true);
+        if(res.ok){
+          const fresh = await this.sbFetchCreditPartners(true);
+          if(fresh) this.state.creditPartners = fresh;
+          this.toast('Partenaire supprimé.');
+          this.renderAdmin('credit');
+          return;
+        }
+      }
+      this.toast('Suppression impossible.');
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
   async adminCreditMove(id, dir){
@@ -3763,12 +4167,18 @@ const App = {
     const j = i+dir;
     if(i<0 || j<0 || j>=list.length) return;
     [list[i], list[j]] = [list[j], list[i]];
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous.'); return; }
     try{
-      const r = await fetch('/api/credit-partners', { method:'PATCH', headers, body: JSON.stringify({ order: list.map(b=>b.id) }) });
-      const d = await r.json();
-      if(d && d.ok){ this.state.creditPartners = d.creditPartners; this.renderAdmin('credit'); }
+      if(this.isDirectSupabaseReady()){
+        await Promise.all(list.map((p, idx)=>this.sbRestFetch('/credit_partners?id=eq.' + encodeURIComponent(p.id), {
+          method:'PATCH',
+          body: JSON.stringify({ sort_order: idx })
+        }, true)));
+        const fresh = await this.sbFetchCreditPartners(true);
+        if(fresh) this.state.creditPartners = fresh;
+        this.renderAdmin('credit');
+        return;
+      }
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
@@ -3839,21 +4249,34 @@ const App = {
     if(this.state.siteLogoDraft !== null && this.state.siteLogoDraft !== undefined){
       body.logoImg = this.state.siteLogoDraft === '' ? null : this.state.siteLogoDraft;
     }
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     try{
-      const r = await fetch('/api/site-settings', { method:'PUT', headers, body: JSON.stringify(body) });
-      const d = await r.json();
-      if(d && d.ok){
-        const s = d.settings;
-        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
-        this.state.siteLogoDraft = null;
-        this.applySiteSettings();
-        this.toast('Site mis à jour ✅');
-        this.renderAdmin('site');
-      } else {
-        this.toast(d && d.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      if(this.isDirectSupabaseReady()){
+        const payload = {
+          id:'default',
+          logo_name: body.logoName.slice(0, 60),
+          footer_about: body.footerAbout.slice(0, 600),
+          footer_contact: body.footerContact.slice(0, 400),
+          copyright: body.copyright.slice(0, 200),
+          social: body.social
+        };
+        if(body.logoImg !== undefined) payload.logo_img = body.logoImg;
+        const res = await this.sbRestFetch('/site_settings?on_conflict=id', {
+          method:'POST',
+          headers:{ 'Prefer':'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify(payload)
+        }, true);
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.sbApplySiteSettingsRow(res.data[0]);
+          this.state.siteLogoDraft = null;
+          this.toast('Site mis à jour ✅');
+          this.renderAdmin('site');
+          return;
+        }
+        this.toast("Échec de l'enregistrement.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 
@@ -4105,23 +4528,27 @@ const App = {
       channels: d.channels.filter(c=>c.url).map(c=>({ id:c.id, name:c.name, url:c.url, img:c.img||null })),
       videos: d.videos.filter(v=>(v.kind==='youtube'&&v.vid)||(v.kind==='upload'&&v.src)).map(v=>({ id:v.id, title:v.title||'Vidéo', kind:v.kind, vid:v.vid||'', src:v.src||'', thumb:v.thumb||null }))
     } };
-    const headers = this.adminHeaders();
-    if(!headers){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
+    if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     try{
-      const r = await fetch('/api/site-settings', { method:'PUT', headers, body: JSON.stringify(body) });
-      const res = await r.json();
-      if(res && res.ok){
-        const s = res.settings;
-        this.state.siteSettings = { ...this.FALLBACK_SITE, ...s, social: { ...this.FALLBACK_SITE.social, ...(s.social||{}) }, videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(s.videoBanner||{}) } };
-        this.state.ytDraft = null;
-        this.applySiteSettings();
-        const h = location.hash.replace('#','');
-        if(h==='' || h.startsWith('home')) this.renderHome();
-        this.toast('Bannière YouTube mise à jour ✅');
-        this.renderAdmin('youtube');
-      } else {
-        this.toast(res && res.error==='unauthorized' ? 'Session expirée — reconnectez-vous.' : "Échec de l'enregistrement.");
+      if(this.isDirectSupabaseReady()){
+        const res = await this.sbRestFetch('/site_settings?on_conflict=id', {
+          method:'POST',
+          headers:{ 'Prefer':'resolution=merge-duplicates,return=representation' },
+          body: JSON.stringify({ id:'default', video_banner: body.videoBanner })
+        }, true);
+        if(res.ok && Array.isArray(res.data) && res.data[0]){
+          this.sbApplySiteSettingsRow(res.data[0]);
+          this.state.ytDraft = null;
+          const h = location.hash.replace('#','');
+          if(h==='' || h.startsWith('home')) this.renderHome();
+          this.toast('Bannière YouTube mise à jour ✅');
+          this.renderAdmin('youtube');
+          return;
+        }
+        this.toast("Échec de l'enregistrement.");
+        return;
       }
+      this.toast("Supabase n'est pas configuré.");
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
   },
 

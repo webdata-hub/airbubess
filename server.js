@@ -282,6 +282,19 @@ async function requireAdmin(req, res, next) {
   return next();
 }
 
+// Public browser config script (strictly public Supabase config, never private secrets)
+app.get('/env-config.js', (_req, res) => {
+  const adminEmailRaw = String(process.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase();
+  const cfg = {
+    supabaseUrl: isSupabaseConfigured() ? SUPABASE_URL.replace(/\/+$/, '') : '',
+    supabaseAnonKey: isSupabaseConfigured() ? SUPABASE_ANON_KEY : '',
+    adminEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmailRaw) ? adminEmailRaw : ''
+  };
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(`window.__AIRBUBESS_CONFIG__ = ${JSON.stringify(cfg)};\n`);
+});
+
 // ============================================================================
 // PUBLIC CONFIG & BOOTSTRAP
 // ============================================================================

@@ -530,10 +530,14 @@ on conflict (id) do nothing;
 
 -- ============================================================================
 -- PROMOUVOIR VOTRE COMPTE ADMINISTRATEUR
--- 1. Créez d'abord votre compte via l'application (ou Authentication > Users).
--- 2. Exécutez ensuite la ligne ci-dessous avec votre email :
+-- 1. Créez d'abord votre compte dans Authentication > Users (ou via l'app) :
+--      - soit avec l'email : adairbubess.sn2026@airbubess.sn
+--        (lié automatiquement à l'identifiant ADairbubess.sn2026),
+--      - soit avec votre propre email (et définissez VITE_ADMIN_EMAIL dans
+--        Netlify / Secrets pour pouvoir utiliser aussi ADairbubess.sn2026).
+-- 2. Exécutez ensuite la ligne ci-dessous avec cet email :
 --
 -- update public.profiles
 -- set role = 'admin'
--- where email = 'votre-email@domaine.com';
+-- where email = 'adairbubess.sn2026@airbubess.sn';
 -- ============================================================================
