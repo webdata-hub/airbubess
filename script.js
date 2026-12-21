@@ -482,6 +482,24 @@ const App = {
     };
   },
   sbMapAd(a){
+    let photos = [];
+    if(Array.isArray(a.photos)){
+      photos = a.photos;
+    } else if(typeof a.photos === 'string'){
+      try{
+        const parsed = JSON.parse(a.photos);
+        if(Array.isArray(parsed)) photos = parsed;
+      }catch(e){ photos = []; }
+    }
+    let badges = [];
+    if(Array.isArray(a.badges)){
+      badges = a.badges;
+    } else if(typeof a.badges === 'string'){
+      try{
+        const parsedB = JSON.parse(a.badges);
+        if(Array.isArray(parsedB)) badges = parsedB;
+      }catch(e){ badges = []; }
+    }
     return {
       id: a.id,
       title: a.title || '',
@@ -493,15 +511,66 @@ const App = {
       region: a.region,
       ville: a.ville,
       quartier: a.quartier,
-      photos: Array.isArray(a.photos) ? a.photos : [],
+      photos,
       sellerId: a.seller_id,
       status: a.status || 'En_attente',
       refusalReason: a.refusal_reason || undefined,
-      badges: Array.isArray(a.badges) ? a.badges : [],
+      badges,
       views: Number(a.views || 0),
       attrs: a.attrs && typeof a.attrs === 'object' ? a.attrs : {},
       createdAt: a.created_at ? new Date(a.created_at).getTime() : Date.now()
     };
+  },
+  compressDataUrl(dataUrl, maxDim = 960, quality = 0.72){
+    return new Promise(resolve=>{
+      if(!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')){
+        resolve(dataUrl);
+        return;
+      }
+      if(dataUrl.startsWith('data:image/svg+xml')){
+        resolve(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = ()=>{
+        try{
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if(!w || !h){ resolve(dataUrl); return; }
+          if(w > maxDim || h > maxDim){
+            if(w >= h){ h = Math.max(1, Math.round(h * maxDim / w)); w = maxDim; }
+            else { w = Math.max(1, Math.round(w * maxDim / h)); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if(!ctx){ resolve(dataUrl); return; }
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const out = canvas.toDataURL('image/jpeg', quality);
+          resolve(out && out.length < dataUrl.length ? out : dataUrl);
+        }catch(e){
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = ()=> resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  },
+  compressImageFile(file, maxDim = 960, quality = 0.72){
+    return new Promise(resolve=>{
+      const reader = new FileReader();
+      reader.onload = async e=>{
+        const raw = e.target && e.target.result;
+        if(!raw || typeof raw !== 'string'){ resolve(null); return; }
+        const compressed = await this.compressDataUrl(raw, maxDim, quality);
+        resolve(compressed);
+      };
+      reader.onerror = ()=> resolve(null);
+      reader.readAsDataURL(file);
+    });
   },
   sbMapBanner(b){
     return {
@@ -789,7 +858,7 @@ const App = {
     }catch(e){ /* silencieux */ }
   },
   async loadAdminOverview(){
-    if(!this.state.adminToken || !this.isDirectSupabaseReady()) return;
+    if(!this.state.adminToken || !this.isDirectSupabaseReady()) return false;
     try{
       const res = await this.sbRpc('admin_get_overview', { p_token: this.state.adminToken });
       if(!res.ok || !res.data || res.data.ok === false){
@@ -797,7 +866,7 @@ const App = {
           this.state.adminToken = null;
           this.state.adminAuthed = false;
         }
-        return;
+        return false;
       }
       const d = res.data;
       const mappedUsers = Array.isArray(d.users)
@@ -846,7 +915,37 @@ const App = {
           messages: msgsByConv.get(c.id) || []
         }));
       }
-    }catch(e){ /* silencieux */ }
+      this._adminOverviewFetchedAt = Date.now();
+      return true;
+    }catch(e){ return false; }
+  },
+  async refreshAdminAds(manual){
+    if(!this.isDirectSupabaseReady() || !this.state.adminToken) return;
+    if(this._adminAdsRefreshing) return;
+    const now = Date.now();
+    if(!manual && this._adminOverviewFetchedAt && (now - this._adminOverviewFetchedAt) < 15000) return;
+    this._adminAdsRefreshing = true;
+    const btn = document.getElementById('btnRefreshAdminAds');
+    if(btn){ btn.disabled = true; btn.textContent = '⏳ Actualisation...'; }
+    try{
+      const ok = await this.loadAdminOverview();
+      if(ok){
+        if(manual) this.toast('✅ Annonces actualisées depuis Supabase.');
+        const currentView = (location.hash.replace('#','').replace(/^\//,'').split(':')[0] || 'home');
+        if(currentView === 'admin' || currentView === 'moderation'){
+          this.renderAdmin(this.state.adminTab || 'annonces');
+        }
+      } else if(!this.state.adminAuthed){
+        this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+        this.renderAdminLogin();
+      } else if(manual){
+        this.toast("⚠️ Impossible d'actualiser les annonces depuis Supabase.");
+      }
+    } finally {
+      this._adminAdsRefreshing = false;
+      const btnAfter = document.getElementById('btnRefreshAdminAds');
+      if(btnAfter){ btnAfter.disabled = false; btnAfter.textContent = '🔄 Actualiser depuis Supabase'; }
+    }
   },
 
   route(){
@@ -2147,6 +2246,7 @@ const App = {
           📷 Cliquez ou glissez-déposez vos photos ici
           <input type="file" id="fileInput" accept="image/*" multiple style="display:none;" onchange="App.handleFiles(this.files)">
         </div>
+        <p id="photoStatus" class="hint" style="margin:8px 0 0;min-height:18px;">${this.state.photoCompressing ? '⏳ Compression automatique des photos en cours...' : ''}</p>
         <div class="photo-grid" id="photoGrid">
           ${d.photos.map((p,i)=>`<div class="photo-thumb">
               <img src="${p}">
@@ -2184,7 +2284,7 @@ const App = {
         ${stepHtml}
         <div class="form-actions">
           ${d.step>1 ? `<button class="btn-secondary" onclick="App.postStep(-1)">← Précédent</button>` : `<span></span>`}
-          ${d.step<totalSteps ? `<button class="btn-primary" onclick="App.postStep(1)">Suivant →</button>` : `<button class="btn-primary" onclick="App.submitAd()">Publier l'annonce ✅</button>`}
+          ${d.step<totalSteps ? `<button class="btn-primary" onclick="App.postStep(1)">Suivant →</button>` : `<button class="btn-primary" id="btnPublishAd" ${this.state.adPublishing?'disabled':''} onclick="App.submitAd()">${this.state.adPublishing?'⏳ Publication...':"Publier l'annonce ✅"}</button>`}
         </div>
       </div>
     `;
@@ -2223,13 +2323,33 @@ const App = {
     if(level==='quartier'){ d.quartier=val; }
     this.renderPostForm();
   },
-  handleFiles(files){
+  async handleFiles(files){
     const d = this.state.postDraft;
-    [...files].slice(0, 8-d.photos.length).forEach(file=>{
-      const reader = new FileReader();
-      reader.onload = e=>{ d.photos.push(e.target.result); this.renderPostForm(); };
-      reader.readAsDataURL(file);
-    });
+    if(!d || !files || !files.length) return;
+    const remaining = Math.max(0, 8 - d.photos.length);
+    if(remaining === 0){
+      this.toast('Limite atteinte : 8 photos maximum par annonce.');
+      return;
+    }
+    const rawList = [...files];
+    const imageFiles = rawList.filter(f => f && f.type && f.type.startsWith('image/'));
+    if(imageFiles.length < rawList.length){
+      this.toast('Seules les images (JPG, PNG, WebP...) sont acceptées.');
+    }
+    const batch = imageFiles.slice(0, remaining);
+    if(!batch.length) return;
+    this.state.photoCompressing = true;
+    const statusEl = document.getElementById('photoStatus');
+    if(statusEl) statusEl.textContent = '⏳ Compression automatique des photos en cours...';
+    try{
+      const compressedList = await Promise.all(batch.map(file => this.compressImageFile(file, 960, 0.72)));
+      for(const dataUrl of compressedList){
+        if(dataUrl && d.photos.length < 8) d.photos.push(dataUrl);
+      }
+    } finally {
+      this.state.photoCompressing = false;
+      this.renderPostForm();
+    }
   },
   removePhoto(i){ this.state.postDraft.photos.splice(i,1); this.renderPostForm(); },
   setSellerType(t){ this.state.postDraft.sellerType = t; this.renderPostForm(); },
@@ -2246,6 +2366,7 @@ const App = {
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
       }
       if(d.step===3 && (!d.region || !d.ville || !d.quartier)){ this.toast('Merci de sélectionner région, ville et quartier.'); return; }
+      if(d.step===4 && this.state.photoCompressing){ this.toast('⏳ Patientez pendant la compression des photos...'); return; }
       if(d.step===4 && d.photos.length===0){ this.toast('Ajoutez au moins une photo pour continuer.'); return; }
     }
     d.step = Math.min(5, Math.max(1, d.step+dir));
@@ -2253,101 +2374,148 @@ const App = {
   },
   submitAd(){
     const d = this.state.postDraft;
+    if(!d || this.state.adPublishing) return;
     if(d.sellerType==='pro'){ d.shopName = (document.getElementById('fldShopName')||{}).value || d.shopName; }
     const publish = async ()=>{
+      if(this.state.adPublishing) return;
       const user = this.state.currentUser;
-      if(d.sellerType==='pro' && user.type!=='pro'){
-        user.type='pro';
-        user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`;
-        if(d.shopName) user.name = d.shopName;
-        if(this.isDirectSupabaseReady() && this.state.userToken){
-          await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(user.id), {
-            method:'PATCH',
-            body: JSON.stringify({ type:'pro', name: user.name.slice(0, 120), shop_desc: user.shopDesc.slice(0, 1000) })
-          }).catch(()=>{});
-        } else if(this.state.supabaseEnabled && this.state.userToken){
-          fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ type:'pro', name: user.name, shopDesc: user.shopDesc }) }).catch(()=>{});
+      const setPublishing = (busy, label)=>{
+        this.state.adPublishing = busy;
+        const btn = document.getElementById('btnPublishAd');
+        if(btn){
+          btn.disabled = busy;
+          btn.textContent = label || (busy ? '⏳ Enregistrement dans Supabase...' : "Publier l'annonce ✅");
+        }
+      };
+      if(this.isDirectSupabaseReady()){
+        if(!this.state.userToken || !user || !user.id){
+          this.toast('🔐 Connectez-vous pour enregistrer votre annonce dans Supabase.');
+          this.openLoginModal(publish);
+          return;
         }
       }
-      const payload = {
-        title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
-        category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
-        photos: d.photos.length ? d.photos : [ph('Airbubess','200')], attrs: d.attrs
-      };
-      if(this.isDirectSupabaseReady() && this.state.userToken){
-        try{
-          // S'assure que le profil existe (utile si le trigger on_auth_user_created n'était pas encore actif)
-          await this.sbFetchOwnProfile(user.id, { email: user.email, name: user.name, phone: user.phone, type: user.type });
-          const adRow = {
-            id: this.sbGenId('ad'),
-            title: String(payload.title || '').trim().slice(0, 160),
-            description: String(payload.description || '').trim().slice(0, 5000),
-            price: Math.max(0, Math.round(Number(payload.price || 0))),
-            gratuit: Boolean(payload.gratuit),
-            category: payload.category,
-            subcategory: payload.subcategory,
-            region: payload.region,
-            ville: payload.ville,
-            quartier: payload.quartier,
-            photos: Array.isArray(payload.photos) ? payload.photos : [],
-            seller_id: user.id,
-            status: 'En_attente',
-            badges: user.type === 'pro' ? ['pro'] : [],
-            views: 0,
-            attrs: payload.attrs || {}
-          };
-          const res = await this.sbRestFetch('/ads', {
-            method:'POST',
-            headers:{ 'Prefer':'return=representation' },
-            body: JSON.stringify(adRow)
-          });
-          if(res.ok && Array.isArray(res.data) && res.data[0]){
-            this.state.ads.unshift(this.sbMapAd(res.data[0]));
-            this.state.postDraft = null;
-            this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
-            this.go('account','annonces');
-            return;
+      setPublishing(true, '⏳ Enregistrement dans Supabase...');
+      try{
+        if(d.sellerType==='pro' && user.type!=='pro'){
+          user.type='pro';
+          user.shopDesc = user.shopDesc || `Boutique Pro sur Airbubess.`;
+          if(d.shopName) user.name = d.shopName;
+          if(this.isDirectSupabaseReady() && this.state.userToken){
+            await this.sbRestFetch('/profiles?id=eq.' + encodeURIComponent(user.id), {
+              method:'PATCH',
+              body: JSON.stringify({ type:'pro', name: user.name.slice(0, 120), shop_desc: user.shopDesc.slice(0, 1000) })
+            }).catch(()=>{});
+          } else if(this.state.supabaseEnabled && this.state.userToken){
+            fetch('/api/auth/profile', { method:'PATCH', headers: this.authHeaders(false), body: JSON.stringify({ type:'pro', name: user.name, shopDesc: user.shopDesc }) }).catch(()=>{});
           }
-          const msg = res.data?.message || '';
-          if(res.status === 401){
-            this.toast('⚠️ Session expirée — reconnectez-vous pour publier votre annonce.');
-          } else if(msg.toLowerCase().includes('row-level security')){
-            this.toast("⛔ Publication refusée (vérifiez que votre compte n'est pas bloqué et que les politiques RLS Supabase sont actives).");
+        }
+        const rawPhotos = Array.isArray(d.photos) && d.photos.length ? d.photos : [ph('Airbubess','200')];
+        const safePhotos = [];
+        for(const p of rawPhotos){
+          if(typeof p === 'string' && p.startsWith('data:image/') && p.length > 450000){
+            safePhotos.push(await this.compressDataUrl(p, 800, 0.65));
           } else {
-            this.toast("⛔ Impossible d'enregistrer l'annonce" + (msg ? ' : ' + msg : '.'));
+            safePhotos.push(p);
           }
-          return;
-        }catch(e){
-          this.toast('⚠️ Erreur réseau lors de la publication sur Supabase.');
-          return;
         }
-      }
-      if(this.state.supabaseEnabled && this.state.userToken){
-        try{
-          const r = await fetch('/api/ads', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
-          const res = await r.json();
-          if(res && res.ok && res.ad){
-            this.state.ads.unshift(res.ad);
-            this.state.postDraft = null;
-            this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
-            this.go('account','annonces');
+        const payload = {
+          title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
+          category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
+          photos: safePhotos, attrs: d.attrs
+        };
+        if(this.isDirectSupabaseReady()){
+          try{
+            // Vérifie/crée le profil vendeur avant d'insérer (clé étrangère ads.seller_id -> profiles.id)
+            const profileRow = await this.sbFetchOwnProfile(user.id, { email: user.email, name: user.name, phone: user.phone, type: user.type });
+            if(!profileRow){
+              this.toast('⛔ Impossible de vérifier votre profil vendeur dans Supabase (vérifiez la table profiles et les politiques RLS).');
+              return;
+            }
+            const adRow = {
+              id: this.sbGenId('ad'),
+              title: String(payload.title || '').trim().slice(0, 160),
+              description: String(payload.description || '').trim().slice(0, 5000),
+              price: Math.max(0, Math.round(Number(payload.price || 0))),
+              gratuit: Boolean(payload.gratuit),
+              category: payload.category,
+              subcategory: payload.subcategory,
+              region: payload.region,
+              ville: payload.ville,
+              quartier: payload.quartier,
+              photos: safePhotos,
+              seller_id: user.id,
+              status: 'En_attente',
+              badges: user.type === 'pro' ? ['pro'] : [],
+              views: 0,
+              attrs: payload.attrs || {}
+            };
+            const res = await this.sbRestFetch('/ads', {
+              method:'POST',
+              headers:{ 'Prefer':'return=representation' },
+              body: JSON.stringify(adRow)
+            });
+            if(res.ok && Array.isArray(res.data) && res.data[0]){
+              this.state.ads.unshift(this.sbMapAd(res.data[0]));
+              this.state.postDraft = null;
+              this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
+              this.go('account','annonces');
+              return;
+            }
+            const msg = String(res.data?.message || res.data?.details || res.data?.hint || '');
+            const code = String(res.data?.code || '');
+            if(res.status === 401 || msg.toLowerCase().includes('jwt expired')){
+              this.state.userToken = null;
+              this.state.currentUser = null;
+              const lbl = document.getElementById('accountLabel');
+              if(lbl) lbl.textContent = 'Se connecter';
+              this.toast('⚠️ Session expirée — reconnectez-vous pour publier votre annonce.');
+              this.openLoginModal(publish);
+            } else if(res.status === 413){
+              this.toast("⚠️ Photos trop volumineuses pour l'envoi. Réduisez le nombre de photos puis réessayez.");
+            } else if(msg.toLowerCase().includes('row-level security')){
+              this.toast("⛔ Publication refusée (vérifiez que votre compte n'est pas bloqué et que les politiques RLS de la table ads sont actives).");
+            } else if(code === '42P01' || code === 'PGRST205' || (msg.toLowerCase().includes('relation') && msg.toLowerCase().includes('ads'))){
+              this.toast('⛔ La table "ads" est introuvable dans Supabase. Exécutez le script SQL complet dans Supabase.');
+            } else if(code === '23503'){
+              this.toast('⛔ Profil vendeur introuvable dans Supabase (seller_id). Reconnectez-vous et vérifiez le script SQL.');
+            } else {
+              this.toast("⛔ Impossible d'enregistrer l'annonce" + (msg ? ' : ' + msg : '.'));
+            }
+            return;
+          }catch(e){
+            this.toast('⚠️ Erreur réseau lors de la publication sur Supabase.');
             return;
           }
-          this.toast("⛔ Impossible d'enregistrer l'annonce.");
-          return;
-        }catch(e){
-          this.toast('⚠️ Erreur réseau lors de la publication.');
-          return;
         }
+        if(this.state.supabaseEnabled && this.state.userToken){
+          try{
+            const r = await fetch('/api/ads', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
+            const res = await r.json();
+            if(res && res.ok && res.ad){
+              this.state.ads.unshift(res.ad);
+              this.state.postDraft = null;
+              this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
+              this.go('account','annonces');
+              return;
+            }
+            this.toast("⛔ Impossible d'enregistrer l'annonce.");
+            return;
+          }catch(e){
+            this.toast('⚠️ Erreur réseau lors de la publication.');
+            return;
+          }
+        }
+        const newAd = {
+          id: this.uid('ad'), ...payload, sellerId:user.id, status:'En_attente',
+          badges: user.type==='pro' ? ['pro'] : [], createdAt: Date.now(), views:0
+        };
+        this.state.ads.unshift(newAd);
+        this.state.postDraft = null;
+        this.toast('🎉 Votre annonce a été publiée et est en attente de modération.');
+        this.go('account','annonces');
+      } finally {
+        setPublishing(false);
       }
-      const newAd = {
-        id: this.uid('ad'), ...payload, sellerId:user.id, status:'En_attente',
-        badges: user.type==='pro' ? ['pro'] : [], createdAt: Date.now(), views:0
-      };
-      this.state.ads.unshift(newAd);
-      this.state.postDraft = null;
-      this.toast('🎉 Votre annonce a été publiée et est en attente de modération.');
-      this.go('account','annonces');
     };
     this.requireAuth(publish);
   },
@@ -3000,6 +3168,9 @@ const App = {
       return;
     }
     this.state.adminTab = tab;
+    if(this.isDirectSupabaseReady() && this.state.adminToken && (tab === 'annonces' || tab === 'overview')){
+      this.refreshAdminAds(false);
+    }
     const ads = this.state.ads;
     const users = this.state.users;
     const pending = ads.filter(a=>a.status==='En_attente').length;
@@ -3296,7 +3467,10 @@ const App = {
     };
     const ads = [...adsList].sort((a,b)=>b.createdAt-a.createdAt).filter(a=> filter==='all' ? true : a.status===filter);
     return `
-      <h3 style="margin-top:0;">Gestion des annonces (${counts.all})</h3>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+        <h3 style="margin:0;">Gestion des annonces (${counts.all})</h3>
+        ${this.isDirectSupabaseReady() ? `<button class="btn-secondary" id="btnRefreshAdminAds" onclick="App.refreshAdminAds(true)" style="padding:7px 12px;font-size:12.5px;">🔄 Actualiser depuis Supabase</button>` : ''}
+      </div>
       <div class="adm-filter-row">
         <button class="adm-filter ${filter==='all'?'active':''}" onclick="App.setAdFilter('all')">Toutes (${counts.all})</button>
         <button class="adm-filter ${filter==='En_attente'?'active':''}" onclick="App.setAdFilter('En_attente')">⏳ En attente (${counts.En_attente})</button>
@@ -3309,12 +3483,13 @@ const App = {
         <tbody>
           ${ads.map(ad=>{
             const seller = this.userById(ad.sellerId);
+            const thumb = (ad.photos && ad.photos[0]) ? ad.photos[0] : ph(ad.title || 'Annonce', '120');
             return `<tr>
-              <td><img src="${ad.photos[0]}"></td>
+              <td><img src="${thumb}"></td>
               <td>${this.escapeHtml(ad.title)}<br><span style="color:var(--text-muted);font-size:11.5px;">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · 📍 ${this.escapeHtml(ad.ville||ad.region)}</span></td>
               <td>${seller?this.escapeHtml(seller.name):'—'}</td>
               <td><span class="status-pill ${ad.status}">${this.statusLabel(ad.status)}</span></td>
-              <td>${ad.badges.map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
+              <td>${(ad.badges||[]).map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
               <td><div class="mod-actions">
                 <button onclick="App.go('ad','${ad.id}')">Voir</button>
                 ${ad.status!=='Validee'?`<button class="approve" onclick="App.moderateAd('${ad.id}','Validee')">Approuver</button>`:''}
@@ -3485,34 +3660,54 @@ const App = {
     this.toast('Paramètres enregistrés ✅');
   },
   async moderateAd(adId, status, reason){
-    const ad = this.state.ads.find(a=>a.id===adId);
-    if(!ad) return;
+    const idx = this.state.ads.findIndex(a=>a.id===adId);
+    if(idx === -1) return;
+    const ad = this.state.ads[idx];
+    if(this.isDirectSupabaseReady() && !this.state.adminToken){
+      this.state.adminAuthed = false;
+      this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+      this.renderAdminLogin();
+      return;
+    }
     const prevStatus = ad.status;
     const prevReason = ad.refusalReason;
-    ad.status = status;
-    if(status==='Refusee') ad.refusalReason = reason || 'Non conforme aux règles de publication.';
-    else delete ad.refusalReason;
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    const nextReason = status==='Refusee' ? (reason || 'Non conforme aux règles de publication.') : null;
+    if(this.isDirectSupabaseReady()){
       try{
         const res = await this.sbRpc('admin_update_ad', {
           p_token: this.state.adminToken,
           p_ad_id: adId,
-          p_payload: { status, refusal_reason: status==='Refusee' ? ad.refusalReason : null }
+          p_payload: { status, refusal_reason: nextReason }
         });
         if(!res.ok || !res.data?.ok){
-          ad.status = prevStatus;
-          if(prevReason !== undefined) ad.refusalReason = prevReason; else delete ad.refusalReason;
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)){
+            const errMsg = res.data?.message || res.data?.error || '';
+            this.toast('Action impossible dans Supabase' + (errMsg ? ' : ' + errMsg : '.'));
+          }
           return;
+        }
+        if(res.data.ad){
+          this.state.ads[idx] = this.sbMapAd(res.data.ad);
+        } else {
+          ad.status = status;
+          if(status==='Refusee') ad.refusalReason = nextReason;
+          else delete ad.refusalReason;
         }
       }catch(e){
         ad.status = prevStatus;
         if(prevReason !== undefined) ad.refusalReason = prevReason; else delete ad.refusalReason;
-        this.toast('Erreur réseau — réessayez.');
+        this.toast('Erreur réseau Supabase — réessayez.');
         return;
       }
+    } else {
+      ad.status = status;
+      if(status==='Refusee') ad.refusalReason = nextReason;
+      else delete ad.refusalReason;
     }
-    this.toast(`Annonce ${this.statusLabel(status).toLowerCase()}.`);
+    const msg = status==='Validee'
+      ? '✅ Annonce approuvée et publiée en ligne.'
+      : (status==='Refusee' ? '❌ Annonce refusée.' : `Annonce ${this.statusLabel(status).toLowerCase()}.`);
+    this.toast(msg);
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
   promptRefuse(adId){
