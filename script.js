@@ -620,6 +620,38 @@ const App = {
       active: p.active !== false
     };
   },
+  sanitizeExternalUrl(raw){
+    const s = String(raw || '').trim();
+    if(!s) return '';
+    try{
+      const u = new URL(s);
+      if(u.protocol === 'https:' || u.protocol === 'http:') return u.href;
+    }catch(e){ /* URL invalide */ }
+    return '';
+  },
+  normalizeMobileApps(ma){
+    const src = ma && typeof ma === 'object' ? ma : {};
+    return {
+      googlePlayUrl: this.sanitizeExternalUrl(src.google_play_url ?? src.googlePlayUrl ?? ''),
+      googlePlayVisible: (src.google_play_visible ?? src.googlePlayVisible) !== false,
+      appStoreUrl: this.sanitizeExternalUrl(src.app_store_url ?? src.appStoreUrl ?? ''),
+      appStoreVisible: (src.app_store_visible ?? src.appStoreVisible) !== false
+    };
+  },
+  normalizeFooterPages(fp){
+    const src = fp && typeof fp === 'object' && !Array.isArray(fp) ? fp : {};
+    const out = {};
+    for(const [k, v] of Object.entries(src)){
+      if(v && typeof v === 'object'){
+        out[k] = {
+          title: String(v.title || '').slice(0, 140),
+          content: String(v.content || '').slice(0, 20000),
+          updatedAt: String(v.updated_at || v.updatedAt || '')
+        };
+      }
+    }
+    return out;
+  },
   sbMapSiteSettings(s){
     if(!s) return null;
     return {
@@ -629,6 +661,8 @@ const App = {
       footerContact: s.footer_contact || '',
       copyright: s.copyright || '© 2026 Airbubess — Tous droits réservés.',
       social: s.social && typeof s.social === 'object' ? s.social : {},
+      mobileApps: this.normalizeMobileApps(s.mobile_apps || s.mobileApps),
+      footerPages: this.normalizeFooterPages(s.footer_pages || s.footerPages),
       videoBanner: s.video_banner && typeof s.video_banner === 'object' ? s.video_banner : undefined,
       supportEmail: s.support_email || 'support@airbubess.sn',
       allowProSignup: s.allow_pro_signup !== false,
@@ -642,6 +676,8 @@ const App = {
       ...this.FALLBACK_SITE,
       ...mapped,
       social: { ...this.FALLBACK_SITE.social, ...(mapped.social||{}) },
+      mobileApps: { ...this.FALLBACK_SITE.mobileApps, ...(mapped.mobileApps||{}) },
+      footerPages: { ...(mapped.footerPages||{}) },
       videoBanner: { ...this.FALLBACK_SITE.videoBanner, ...(mapped.videoBanner||{}) }
     };
     this.applySiteSettings();
@@ -696,6 +732,18 @@ const App = {
   },
   sbSerializeSiteSettings(overrides){
     const cur = this.state.siteSettings || this.FALLBACK_SITE;
+    const ma = this.normalizeMobileApps(cur.mobileApps);
+    const fpSrc = cur.footerPages && typeof cur.footerPages === 'object' ? cur.footerPages : {};
+    const fpOut = {};
+    for(const [k, v] of Object.entries(fpSrc)){
+      if(v && typeof v === 'object'){
+        fpOut[k] = {
+          title: String(v.title || '').slice(0, 140),
+          content: String(v.content || '').slice(0, 20000),
+          updated_at: String(v.updatedAt || v.updated_at || '')
+        };
+      }
+    }
     const base = {
       logo_img: cur.logoImg || null,
       logo_name: String(cur.logoName || 'Airbubess').slice(0, 60),
@@ -703,6 +751,13 @@ const App = {
       footer_contact: String(cur.footerContact || '').slice(0, 400),
       copyright: String(cur.copyright || '© 2026 Airbubess — Tous droits réservés.').slice(0, 200),
       social: { ...this.FALLBACK_SITE.social, ...(cur.social || {}) },
+      mobile_apps: {
+        google_play_url: ma.googlePlayUrl,
+        google_play_visible: ma.googlePlayVisible,
+        app_store_url: ma.appStoreUrl,
+        app_store_visible: ma.appStoreVisible
+      },
+      footer_pages: fpOut,
       video_banner: { ...this.FALLBACK_SITE.videoBanner, ...(cur.videoBanner || {}) },
       support_email: String(cur.supportEmail || 'support@airbubess.sn').slice(0, 120),
       allow_pro_signup: cur.allowProSignup !== false,
@@ -755,11 +810,17 @@ const App = {
       if(map){
         this._appConfigFetchedAt = Date.now();
         const changed = this.sbApplyAppConfigMap(map);
-        const view = (location.hash.replace('#','').replace(/^\//,'').split(':')[0] || 'home');
+        const rawHash = location.hash.replace('#','').replace(/^\//,'');
+        const colonIdx = rawHash.indexOf(':');
+        const view = (colonIdx >= 0 ? rawHash.slice(0, colonIdx) : rawHash) || 'home';
+        const param = colonIdx >= 0 ? decodeURIComponent(rawHash.slice(colonIdx + 1)) : '';
         if(changed){
           if(view === 'home') this.renderHome(true);
+          else if(view === 'info') this.renderInfoPage(param);
+          else if(view === 'report-info') this.renderSafetyInfo();
+          else if(view === 'pro-info') this.renderProInfo();
           else if(view === 'admin' && this.state.adminAuthed && ['bannieres','credit','youtube','site','parametres'].includes(this.state.adminTab)){
-            if(!this.state.bnEditorId && !this.state.cpEditorId && !this.state.ytDraft){
+            if(!this.state.bnEditorId && !this.state.cpEditorId && !this.state.ytDraft && !this.state.footerPagesDraft){
               this.renderAdmin(this.state.adminTab);
             }
           }
@@ -1209,9 +1270,9 @@ const App = {
       case 'vitrine': this.renderVitrine(param); break;
       case 'moderation': this.renderAdmin('annonces'); break;
       case 'admin': this.renderAdmin(param||'overview'); break;
-      case 'pro-info': this.renderProInfo(); break;
-      case 'report-info': this.renderSafetyInfo(); break;
-      case 'info': this.renderInfoPage(param); break;
+      case 'pro-info': if(this.isDirectSupabaseReady()) this.refreshAppConfig(false); this.renderProInfo(); break;
+      case 'report-info': if(this.isDirectSupabaseReady()) this.refreshAppConfig(false); this.renderSafetyInfo(); break;
+      case 'info': if(this.isDirectSupabaseReady()) this.refreshAppConfig(false); this.renderInfoPage(param); break;
       default: this.renderHome();
     }
     // L'assistante reste disponible partout sauf dans l'espace administrateur
@@ -3549,7 +3610,13 @@ const App = {
       this.renderAdminLogin();
       return;
     }
-    if(this.state.adminTab !== tab) this.clearAdminConfigError();
+    if(this.state.adminTab !== tab){
+      this.clearAdminConfigError();
+      if(this.state.adminTab === 'site'){
+        this.state.siteFormDraft = null;
+        this.state.footerPagesDraft = null;
+      }
+    }
     this.state.adminTab = tab;
     if(this.isDirectSupabaseReady() && this.state.adminToken && (tab === 'annonces' || tab === 'overview')){
       this.refreshAdminAds(false);
@@ -4858,8 +4925,10 @@ const App = {
     logoName: 'Airbubess',
     footerAbout: '',
     footerContact: '',
-    copyright: '© 2026 Airbubess — Prototype de démonstration. Toutes les données sont fictives.',
-    social: { facebook:'', x:'', instagram:'', youtube:'', linkedin:'', tiktok:'', whatsapp:'' },
+    copyright: '© 2026 Airbubess — Tous droits réservés.',
+    social: { facebook:'', x:'', instagram:'', youtube:'', linkedin:'' },
+    mobileApps: { googlePlayUrl:'', googlePlayVisible:true, appStoreUrl:'', appStoreVisible:true },
+    footerPages: {},
     videoBanner: { active:true, title:'Découvrez les nouvelles offres en vidéo', subtitle:'Visites, démonstrations et bons plans en vidéo sur YouTube', channels: [], videos: [] }
   },
 
@@ -4955,22 +5024,55 @@ const App = {
     }
     const fcopy = document.getElementById('footerCopy');
     if(fcopy) fcopy.textContent = s.copyright || '';
+    // Boutons Google Play / App Store
+    const fsb = document.getElementById('footerStoreBadges');
+    if(fsb) fsb.innerHTML = this.footerStoreBadgesHTML(s);
     // Réseaux sociaux
     const fs = document.getElementById('footerSocial');
     if(fs) fs.innerHTML = this.footerSocialHTML(s);
   },
 
-  /* Icônes sociales : seuls les réseaux dont l'URL est configurée sont affichés
-     et cliquables (nouvel onglet). Aucune URL configurée → les 5 icônes d'origine
-     restent affichées, inertes, comme dans le design initial. */
+  FOOTER_PRIMARY_SOCIALS: ['facebook','x','instagram','youtube','linkedin'],
+
+  footerStoreBadgesHTML(s){
+    const ma = this.normalizeMobileApps(s.mobileApps);
+    const items = [];
+    if(ma.googlePlayVisible){
+      const url = this.sanitizeExternalUrl(ma.googlePlayUrl);
+      const attrs = url
+        ? `href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Télécharger sur Google Play"`
+        : `href="#" onclick="App.toast('📱 Application mobile bientôt disponible !');return false;" title="Application mobile bientôt disponible"`;
+      items.push(`<a ${attrs} class="store-badge" aria-label="Disponible sur Google Play">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M22.018 13.298l-3.919 2.218-3.515-3.493 3.543-3.521 3.891 2.202a1.49 1.49 0 0 1 0 2.594zM1.337.924a1.486 1.486 0 0 0-.112.568v21.017c0 .217.045.419.124.6l11.155-11.087L1.337.924zm12.207 10.065l3.258-3.238L3.45.195a1.466 1.466 0 0 0-.946-.179l11.04 10.973zm0 2.067l-11 10.933c.298.036.612-.016.906-.183l13.324-7.54-3.23-3.21z"/></svg>
+        <span class="store-txt"><small>Disponible sur</small><b>Google Play</b></span>
+      </a>`);
+    }
+    if(ma.appStoreVisible){
+      const url = this.sanitizeExternalUrl(ma.appStoreUrl);
+      const attrs = url
+        ? `href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer" title="Télécharger dans l'App Store"`
+        : `href="#" onclick="App.toast('📱 Application mobile bientôt disponible !');return false;" title="Application mobile bientôt disponible"`;
+      items.push(`<a ${attrs} class="store-badge" aria-label="Télécharger dans l'App Store">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>
+        <span class="store-txt"><small>Télécharger dans</small><b>App Store</b></span>
+      </a>`);
+    }
+    return items.join('');
+  },
+
+  /* Icônes sociales (5 réseaux) : ouverture dans un nouvel onglet si URL configurée.
+     Sans aucune URL renseignée, les 5 icônes restent affichées en aperçu. */
   footerSocialHTML(s){
     const soc = s.social || {};
-    const configured = this.FOOTER_SOCIALS.filter(n => (soc[n.key]||'').trim());
-    const icons = configured.length ? configured : this.FOOTER_SOCIALS.filter(n => ['facebook','x','instagram','youtube','linkedin'].indexOf(n.key) >= 0);
+    const list = this.FOOTER_SOCIALS.filter(n => this.FOOTER_PRIMARY_SOCIALS.includes(n.key));
+    const configured = list.filter(n => this.sanitizeExternalUrl(soc[n.key]));
+    const icons = configured.length ? configured : list;
     return icons.map(n=>{
-      const url = (soc[n.key]||'').trim();
-      const href = url ? `href="${this.escapeHtml(url)}" target="_blank" rel="noopener"` : 'href="#" onclick="return false;"';
-      return `<a ${href} class="social-icon-btn" aria-label="${n.label}" title="${n.label}">${n.svg}</a>`;
+      const url = this.sanitizeExternalUrl(soc[n.key]);
+      const href = url
+        ? `href="${this.escapeHtml(url)}" target="_blank" rel="noopener noreferrer"`
+        : `href="#" onclick="return false;"`;
+      return `<a ${href} class="social-icon-btn" aria-label="${n.label}" title="${url ? n.label : n.label + ' (bientôt)'}">${n.svg}</a>`;
     }).join('');
   },
 
@@ -5445,37 +5547,198 @@ const App = {
   },
 
   /* ---------- ADMIN : ONGLET SITE & FOOTER ---------- */
+  initSiteFooterDraft(force){
+    if(this.state.footerPagesDraft && !force) return;
+    const s = this.state.siteSettings || this.FALLBACK_SITE;
+    const saved = s.footerPages || {};
+    const draft = {};
+    this.FOOTER_PAGES_DEF.forEach(p=>{
+      const cur = saved[p.key];
+      draft[p.key] = {
+        title: (cur && cur.title && cur.title.trim()) ? cur.title : p.title,
+        content: (cur && typeof cur.content === 'string' && cur.content.trim()) ? cur.content : p.content,
+        updatedAt: (cur && cur.updatedAt) ? cur.updatedAt : ''
+      };
+    });
+    this.state.footerPagesDraft = draft;
+    if(!this.state.activeFooterPageKey || !this.FOOTER_PAGES_DEF.some(p=>p.key===this.state.activeFooterPageKey)){
+      this.state.activeFooterPageKey = 'a-propos';
+    }
+  },
+  adminSiteCollectActivePage(){
+    const key = this.state.activeFooterPageKey;
+    if(!key) return;
+    this.initSiteFooterDraft(false);
+    const titleEl = document.getElementById('ss_page_title');
+    const contentEl = document.getElementById('ss_page_content');
+    if(titleEl || contentEl){
+      this.state.footerPagesDraft[key] = {
+        ...(this.state.footerPagesDraft[key] || {}),
+        title: titleEl ? titleEl.value.trim() : (this.state.footerPagesDraft[key]?.title || ''),
+        content: contentEl ? contentEl.value : (this.state.footerPagesDraft[key]?.content || '')
+      };
+    }
+  },
+  adminSiteCaptureFormDraft(){
+    const s = this.state.siteFormDraft || {};
+    const nameEl = document.getElementById('ss_logoName');
+    const aboutEl = document.getElementById('ss_about');
+    const contactEl = document.getElementById('ss_contact');
+    const copyEl = document.getElementById('ss_copyright');
+    const gpVisEl = document.getElementById('ss_gp_visible');
+    const gpUrlEl = document.getElementById('ss_gp_url');
+    const asVisEl = document.getElementById('ss_as_visible');
+    const asUrlEl = document.getElementById('ss_as_url');
+    const social = { ...(s.social || {}) };
+    this.FOOTER_PRIMARY_SOCIALS.forEach(k=>{
+      const el = document.getElementById('ss_soc_'+k);
+      if(el) social[k] = el.value.trim();
+    });
+    this.state.siteFormDraft = {
+      logoName: nameEl ? nameEl.value : s.logoName,
+      footerAbout: aboutEl ? aboutEl.value : s.footerAbout,
+      footerContact: contactEl ? contactEl.value : s.footerContact,
+      copyright: copyEl ? copyEl.value : s.copyright,
+      googlePlayVisible: gpVisEl ? gpVisEl.checked : s.googlePlayVisible,
+      googlePlayUrl: gpUrlEl ? gpUrlEl.value.trim() : s.googlePlayUrl,
+      appStoreVisible: asVisEl ? asVisEl.checked : s.appStoreVisible,
+      appStoreUrl: asUrlEl ? asUrlEl.value.trim() : s.appStoreUrl,
+      social
+    };
+  },
+  adminSiteSelectPage(key){
+    if(!this.FOOTER_PAGES_DEF.some(p=>p.key===key)) return;
+    this.adminSiteCollectActivePage();
+    this.adminSiteCaptureFormDraft();
+    this.state.activeFooterPageKey = key;
+    this.renderAdmin('site');
+  },
+  adminSiteResetPage(){
+    const key = this.state.activeFooterPageKey;
+    const def = this.FOOTER_PAGES_DEF.find(p=>p.key===key);
+    if(!def) return;
+    if(!confirm(`Réinitialiser la page « ${def.label} » avec le texte par défaut Airbubess ?`)) return;
+    this.adminSiteCaptureFormDraft();
+    this.initSiteFooterDraft(false);
+    this.state.footerPagesDraft[key] = { title: def.title, content: def.content, updatedAt: '' };
+    this.toast(`Texte par défaut restauré pour « ${def.label} » — cliquez sur Enregistrer pour publier.`);
+    this.renderAdmin('site');
+  },
+  adminSitePreviewPage(){
+    const key = this.state.activeFooterPageKey || 'a-propos';
+    this.adminSiteCollectActivePage();
+    const d = this.state.footerPagesDraft?.[key];
+    if(!d) return;
+    const def = this.FOOTER_PAGES_DEF.find(p=>p.key===key) || { icon:'📄', label:d.title };
+    const modal = document.getElementById('modalRoot');
+    if(!modal) return;
+    modal.innerHTML = `<div class="modal-backdrop" onclick="if(event.target===this)App.closeModal()">
+      <div class="modal" style="max-width:740px;max-height:85vh;overflow:auto;">
+        <div class="modal-head"><h3>Aperçu : ${def.icon} ${this.escapeHtml(d.title || def.label)}</h3><button class="modal-close" onclick="App.closeModal()">✕</button></div>
+        <div class="info-page" style="box-shadow:none;border:none;padding:10px 0;">
+          ${this.formatFooterPageContent(d.content || '')}
+        </div>
+      </div>
+    </div>`;
+  },
   adminSiteHTML(){
     const s = this.state.siteSettings || this.FALLBACK_SITE;
-    const draft = this.state.siteLogoDraft;
-    const logoSrc = (draft !== null && draft !== undefined) ? (draft || '/logo.png') : (s.logoImg || '/logo.png');
-    const socialRows = this.FOOTER_SOCIALS.map(n=>`
-          <div class="form-row"><label>${n.label}</label><input type="url" id="ss_soc_${n.key}" value="${this.escapeHtml((s.social||{})[n.key]||'')}" placeholder="https://www.${n.key==='x'?'x.com':n.key+'.com'}/votre-page" autocomplete="off" spellcheck="false"></div>`).join('');
+    const ma = this.normalizeMobileApps(s.mobileApps);
+    const fd = this.state.siteFormDraft || {};
+    const draftLogo = this.state.siteLogoDraft;
+    const logoSrc = (draftLogo !== null && draftLogo !== undefined) ? (draftLogo || '/logo.png') : (s.logoImg || '/logo.png');
+    this.initSiteFooterDraft(false);
+    const activeKey = this.state.activeFooterPageKey;
+    const activeDef = this.FOOTER_PAGES_DEF.find(p=>p.key===activeKey) || this.FOOTER_PAGES_DEF[0];
+    const activeDraft = this.state.footerPagesDraft[activeDef.key] || { title: activeDef.title, content: activeDef.content };
+
+    const logoNameVal = fd.logoName !== undefined ? fd.logoName : (s.logoName||'');
+    const aboutVal = fd.footerAbout !== undefined ? fd.footerAbout : (s.footerAbout||'');
+    const contactVal = fd.footerContact !== undefined ? fd.footerContact : (s.footerContact||'');
+    const copyVal = fd.copyright !== undefined ? fd.copyright : (s.copyright||'');
+    const gpVis = fd.googlePlayVisible !== undefined ? fd.googlePlayVisible : ma.googlePlayVisible;
+    const gpUrl = fd.googlePlayUrl !== undefined ? fd.googlePlayUrl : ma.googlePlayUrl;
+    const asVis = fd.appStoreVisible !== undefined ? fd.appStoreVisible : ma.appStoreVisible;
+    const asUrl = fd.appStoreUrl !== undefined ? fd.appStoreUrl : ma.appStoreUrl;
+
+    const socialMeta = [
+      { key:'facebook', label:'Facebook', ph:'https://www.facebook.com/votre-page' },
+      { key:'x', label:'X (Twitter)', ph:'https://x.com/votre-compte' },
+      { key:'instagram', label:'Instagram', ph:'https://www.instagram.com/votre-compte' },
+      { key:'youtube', label:'YouTube', ph:'https://www.youtube.com/@votre-chaine' },
+      { key:'linkedin', label:'LinkedIn', ph:'https://www.linkedin.com/company/votre-page' }
+    ];
+    const socialRows = socialMeta.map(n=>{
+      const val = (fd.social && fd.social[n.key] !== undefined) ? fd.social[n.key] : ((s.social||{})[n.key]||'');
+      return `<div class="form-row"><label>${n.label}</label><input type="url" id="ss_soc_${n.key}" value="${this.escapeHtml(val)}" placeholder="${n.ph}" autocomplete="off" spellcheck="false"></div>`;
+    }).join('');
+
+    const groups = ['Plateforme','Assistance','Légal','Professionnels'];
+    const pageSelectorHTML = groups.map(g=>{
+      const btns = this.FOOTER_PAGES_DEF.filter(p=>p.group===g).map(p=>`
+        <button type="button" class="${p.key===activeDef.key?'btn-primary':'btn-secondary'}" style="font-size:12px;padding:6px 10px;" onclick="App.adminSiteSelectPage('${p.key}')">${p.icon} ${this.escapeHtml(p.label)}</button>`).join('');
+      return `<div style="margin-bottom:8px;">
+        <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);margin-bottom:4px;">${g}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">${btns}</div>
+      </div>`;
+    }).join('');
+
     return `
-      <h3 style="margin-top:0;">🎨 Identité du site & pied de page</h3>
-      <p style="color:var(--text-muted);font-size:12.5px;">Personnalisez le logo, le nom du site, les textes du pied de page et les liens de vos réseaux sociaux. Après enregistrement, les changements sont sauvegardés dans Supabase et s'appliquent immédiatement sur tout le site.</p>
+      <h3 style="margin-top:0;">🎨 Identité du site & pied de page complet</h3>
+      <p style="color:var(--text-muted);font-size:12.5px;">Modifiez le logo, les textes du pied de page, les boutons Google Play / App Store, les 5 réseaux sociaux et le contenu complet des 13 pages du footer. Chaque sauvegarde est enregistrée dans Supabase (<code>app_config</code>) et visible en direct par tous les visiteurs.</p>
       ${this.adminConfigErrorHTML()}
       <div class="detail-card">
         <h4 style="margin:0 0 10px;">🖼️ Logo & nom du site</h4>
-        <div class="form-row"><label>Nom du site (à côté du logo, en pied de page, dans l'onglet du navigateur et l'assistante)</label><input type="text" id="ss_logoName" maxlength="40" value="${this.escapeHtml(s.logoName||'')}" placeholder="Airbubess"></div>
+        <div class="form-row"><label>Nom du site (en-tête, pied de page, onglet du navigateur et assistante)</label><input type="text" id="ss_logoName" maxlength="40" value="${this.escapeHtml(logoNameVal)}" placeholder="Airbubess"></div>
         <div class="form-row"><label>Logo du site (facultatif — image carrée recommandée, PNG/JPG, max ~900 Ko)</label>
           <div class="ss-logo-row">
             <img id="ssLogoPreview" src="${this.escapeHtml(logoSrc)}" class="ss-logo-preview" alt="Logo actuel">
             <div>
               <input type="file" accept="image/*" onchange="App.adminSitePick(this)">
-              <div style="margin-top:6px;"><button class="btn-secondary" onclick="App.adminSiteRemoveLogo()">↩ Revenir au logo d'origine</button></div>
+              <div style="margin-top:6px;"><button type="button" class="btn-secondary" onclick="App.adminSiteRemoveLogo()">↩ Revenir au logo d'origine</button></div>
             </div>
           </div>
         </div>
-        <h4 style="margin:18px 0 10px;">📝 Textes du pied de page</h4>
-        <div class="form-row"><label>Texte « à propos » (affiché sous le nom du site, 1re colonne du pied de page)</label><textarea id="ss_about" rows="3" maxlength="600" placeholder="ex : Airbubess est la plateforme de petites annonces qui connecte vendeurs et acheteurs partout au Sénégal…">${this.escapeHtml(s.footerAbout||'')}</textarea></div>
-        <div class="form-row"><label>Contact (une ligne par coordonnée)</label><textarea id="ss_contact" rows="2" maxlength="300" placeholder="Téléphone : +221 77 000 00 00&#10;Email : contact@airbubess.sn">${this.escapeHtml(s.footerContact||'')}</textarea></div>
-        <div class="form-row"><label>Ligne de copyright (tout en bas du site)</label><input type="text" id="ss_copyright" maxlength="160" value="${this.escapeHtml(s.copyright||'')}" placeholder="© 2026 …"></div>
-        <h4 style="margin:18px 0 4px;">🔗 Réseaux sociaux</h4>
-        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Renseignez l'URL d'un réseau pour activer son icône (ouverture dans un nouvel onglet). Sans aucune URL, les 5 icônes d'origine restent affichées à l'identique.</p>
+
+        <h4 style="margin:20px 0 10px;">📝 Textes généraux du pied de page</h4>
+        <div class="form-row"><label>Texte « à propos » (affiché sous le nom du site, 1re colonne du pied de page)</label><textarea id="ss_about" rows="3" maxlength="600" placeholder="ex : Airbubess est la plateforme de petites annonces qui connecte vendeurs et acheteurs partout au Sénégal…">${this.escapeHtml(aboutVal)}</textarea></div>
+        <div class="form-row"><label>Contact (une ligne par coordonnée — affiché dans le footer et sur la page « Nous contacter »)</label><textarea id="ss_contact" rows="3" maxlength="400" placeholder="Téléphone : +221 77 000 00 00&#10;Email : contact@airbubess.sn&#10;Adresse : Dakar, Sénégal">${this.escapeHtml(contactVal)}</textarea></div>
+        <div class="form-row"><label>Ligne de copyright (tout en bas du site)</label><input type="text" id="ss_copyright" maxlength="160" value="${this.escapeHtml(copyVal)}" placeholder="© 2026 Airbubess — Tous droits réservés."></div>
+
+        <h4 style="margin:20px 0 4px;">📱 Boutons Applications Mobiles (Google Play & App Store)</h4>
+        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Affichez ou masquez chaque bouton. Si un bouton est affiché sans lien renseigné, le message « Application mobile bientôt disponible » s'affiche au clic.</p>
+        <div class="adm-form-grid">
+          <div class="form-row">
+            <label class="checkbox-row"><input type="checkbox" id="ss_gp_visible" ${gpVis?'checked':''}> Afficher le bouton Google Play</label>
+            <input type="url" id="ss_gp_url" value="${this.escapeHtml(gpUrl)}" placeholder="https://play.google.com/store/apps/details?id=..." autocomplete="off" spellcheck="false" style="margin-top:6px;">
+          </div>
+          <div class="form-row">
+            <label class="checkbox-row"><input type="checkbox" id="ss_as_visible" ${asVis?'checked':''}> Afficher le bouton App Store</label>
+            <input type="url" id="ss_as_url" value="${this.escapeHtml(asUrl)}" placeholder="https://apps.apple.com/app/..." autocomplete="off" spellcheck="false" style="margin-top:6px;">
+          </div>
+        </div>
+
+        <h4 style="margin:20px 0 4px;">🔗 Réseaux sociaux (5 réseaux)</h4>
+        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Renseignez l'URL complète (<code>https://…</code>) de vos pages officielles. Les liens s'ouvrent dans un nouvel onglet. Sans aucune URL, les 5 icônes restent affichées en aperçu.</p>
         ${socialRows}
-        <div class="mod-actions" style="margin-top:14px;">
-          <button class="btn-primary" onclick="App.adminSiteSave()">💾 Enregistrer</button>
+
+        <h4 style="margin:22px 0 4px;">📄 Pages du pied de page (13 pages éditables)</h4>
+        <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Choisissez une page ci-dessous pour modifier son titre et son contenu complet. Mise en forme simple : commencez une ligne par <code>## </code> pour un sous-titre, par <code>- </code> pour une puce, et laissez une ligne vide entre deux paragraphes.</p>
+        ${pageSelectorHTML}
+        <div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <b style="font-size:14px;">${activeDef.icon} Édition : ${this.escapeHtml(activeDef.label)}</b>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn-secondary" style="font-size:12px;padding:5px 10px;" onclick="App.adminSitePreviewPage()">👁 Aperçu</button>
+              <button type="button" class="btn-secondary" style="font-size:12px;padding:5px 10px;" onclick="App.adminSiteResetPage()">↺ Texte par défaut</button>
+            </div>
+          </div>
+          <div class="form-row"><label>Titre affiché en haut de la page</label><input type="text" id="ss_page_title" maxlength="140" value="${this.escapeHtml(activeDraft.title||activeDef.title)}"></div>
+          <div class="form-row"><label>Contenu complet de la page</label><textarea id="ss_page_content" rows="12" maxlength="20000" style="font-family:inherit;line-height:1.55;">${this.escapeHtml(activeDraft.content||'')}</textarea></div>
+        </div>
+
+        <div class="mod-actions" style="margin-top:18px;">
+          <button type="button" class="btn-primary" id="btnSaveSiteFooter" onclick="App.adminSiteSave()">💾 Enregistrer Site & Footer dans Supabase</button>
         </div>
       </div>`;
   },
@@ -5499,28 +5762,80 @@ const App = {
     if(pv) pv.src = '/logo.png';
   },
   async adminSiteSave(){
+    this.adminSiteCollectActivePage();
+    this.initSiteFooterDraft(false);
+
+    const invalidUrls = [];
+    const checkUrlField = (raw, label)=>{
+      const v = String(raw || '').trim();
+      if(!v) return '';
+      const clean = this.sanitizeExternalUrl(v);
+      if(!clean){ invalidUrls.push(label); return ''; }
+      return clean;
+    };
+
+    const social = {};
+    this.FOOTER_PRIMARY_SOCIALS.forEach(k=>{
+      const raw = document.getElementById('ss_soc_'+k)?.value || '';
+      const meta = this.FOOTER_SOCIALS.find(x=>x.key===k);
+      social[k] = checkUrlField(raw, meta ? meta.label : k);
+    });
+    const googlePlayUrl = checkUrlField(document.getElementById('ss_gp_url')?.value || '', 'Google Play');
+    const appStoreUrl = checkUrlField(document.getElementById('ss_as_url')?.value || '', 'App Store');
+
+    if(invalidUrls.length){
+      const msg = `URL invalide pour : ${invalidUrls.join(', ')}. Utilisez une adresse commençant par https:// ou http://.`;
+      this.setAdminConfigError('⛔ Lien invalide', msg, 'Corrigez les URLs indiquées puis cliquez à nouveau sur Enregistrer.');
+      this.toast(msg);
+      return;
+    }
+
     const body = {
       logoName: (document.getElementById('ss_logoName')?.value||'').trim() || 'Airbubess',
       footerAbout: (document.getElementById('ss_about')?.value||'').trim(),
       footerContact: (document.getElementById('ss_contact')?.value||'').trim(),
-      copyright: (document.getElementById('ss_copyright')?.value||'').trim(),
-      social: {}
+      copyright: (document.getElementById('ss_copyright')?.value||'').trim() || '© 2026 Airbubess — Tous droits réservés.',
+      social,
+      mobileApps: {
+        google_play_url: googlePlayUrl,
+        google_play_visible: Boolean(document.getElementById('ss_gp_visible')?.checked),
+        app_store_url: appStoreUrl,
+        app_store_visible: Boolean(document.getElementById('ss_as_visible')?.checked)
+      }
     };
-    this.FOOTER_SOCIALS.forEach(n=>{
-      body.social[n.key] = (document.getElementById('ss_soc_'+n.key)?.value||'').trim();
+
+    const nowIso = new Date().toISOString();
+    const curPages = (this.state.siteSettings && this.state.siteSettings.footerPages) || {};
+    const footerPagesPayload = {};
+    this.FOOTER_PAGES_DEF.forEach(def=>{
+      const d = this.state.footerPagesDraft?.[def.key];
+      const title = String((d && d.title) || def.title).trim().slice(0, 140) || def.title;
+      const content = String((d && typeof d.content === 'string') ? d.content : def.content).slice(0, 20000);
+      const prev = curPages[def.key];
+      const unchanged = prev && prev.title === title && prev.content === content;
+      footerPagesPayload[def.key] = {
+        title,
+        content,
+        updated_at: unchanged && prev.updatedAt ? prev.updatedAt : nowIso
+      };
     });
+
     const overrides = {
       logo_name: body.logoName.slice(0, 60),
       footer_about: body.footerAbout.slice(0, 600),
       footer_contact: body.footerContact.slice(0, 400),
       copyright: body.copyright.slice(0, 200),
-      social: body.social
+      social: body.social,
+      mobile_apps: body.mobileApps,
+      footer_pages: footerPagesPayload
     };
     if(this.state.siteLogoDraft !== null && this.state.siteLogoDraft !== undefined){
       overrides.logo_img = this.state.siteLogoDraft === '' ? null : this.state.siteLogoDraft;
     }
     if(!this.state.adminToken){ this.toast('Session expirée — reconnectez-vous à votre espace admin.'); return; }
     this.clearAdminConfigError();
+    const btn = document.getElementById('btnSaveSiteFooter');
+    if(btn){ btn.disabled = true; btn.textContent = '⏳ Enregistrement…'; }
     try{
       if(this.isDirectSupabaseReady()){
         const payload = this.sbSerializeSiteSettings(overrides);
@@ -5528,6 +5843,8 @@ const App = {
         if(ok && row.value && typeof row.value === 'object'){
           this.sbApplySiteSettingsRow(row.value);
           this.state.siteLogoDraft = null;
+          this.state.siteFormDraft = null;
+          this.state.footerPagesDraft = null;
           this.toast('Site & Footer enregistrés dans Supabase ✅');
           this.renderAdmin('site');
           return;
@@ -5542,6 +5859,8 @@ const App = {
     }catch(e){
       this.setAdminConfigError("⛔ Erreur réseau Supabase", String(e?.message || e), "Vérifiez votre connexion internet et réessayez.");
       this.toast('Erreur réseau — réessayez.');
+    }finally{
+      if(btn){ btn.disabled = false; btn.textContent = '💾 Enregistrer Site & Footer dans Supabase'; }
     }
   },
 
@@ -5822,129 +6141,339 @@ const App = {
     }
   },
 
-  /* ---------- PAGES INFO / LÉGALES ---------- */
-  INFO_PAGES: {
-    'faq': {
-      icon:'❓', title:'FAQ — Questions fréquentes',
-      intro:'Retrouvez ici les réponses aux questions les plus posées sur Airbubess. Pour toute autre question, notre équipe reste disponible via la page contact.',
-      qa:[
-        ['Comment déposer une annonce ?', 'Cliquez sur « + Déposer une annonce », choisissez la catégorie, remplissez les informations (titre, description, prix, photos, localisation) et validez. Votre annonce est examinée par notre équipe de modération avant publication, généralement sous 24 h.'],
-        ['La publication d\'annonces est-elle gratuite ?', 'Oui, déposer une annonce est gratuit sur Airbubess. Des options payantes de mise en avant (badge Urgent, badge Premium) sont proposées pour augmenter la visibilité de vos annonces, ainsi que la Boutique Pro pour les vendeurs professionnels.'],
-        ['Comment contacter un vendeur ?', 'Sur chaque annonce, utilisez « 📞 Afficher le numéro » pour appeler directement le vendeur ou « 💬 Contacter par message » pour discuter via la messagerie intégrée d\'Airbubess, sans dévoiler votre numéro.'],
-        ['Qu\'est-ce que la vitrine et l\'Espace Annonceur ?', 'L\'Espace Annonceur (onglet de votre compte) vous fournit un lien public vers votre vitrine : une page présentant votre boutique, toutes vos annonces et 5 articles supplémentaires sélectionnés pour maximiser votre prospection. Partagez ce lien sur WhatsApp, Facebook ou dans vos statuts.'],
-        ['Pourquoi mon annonce est-elle « En attente » ou « Refusée » ?', 'Toute annonce est vérifiée par la modération avant publication. Si elle est refusée, le motif est indiqué dans « Mes annonces » (contenu interdit, suspicion de contrefaçon, prix suspect…). Vous pouvez corriger puis redéposer votre annonce.'],
-        ['Comment signaler une arnaque ou un contenu suspect ?', 'Utilisez le bouton « 🚩 Signaler cette annonce » présent sur chaque annonce. Nos équipes examinent chaque signalement et retirent les contenus qui violent nos règles.'],
-        ['Comment fonctionne la Boutique Pro ?', 'La Boutique Pro donne accès à un badge Pro, une description de boutique, une vitrine enrichie et une meilleure visibilité. Activez-la depuis Mon compte → Paramètres.'],
-        ['Comment supprimer mon annonce ?', 'Dans Mon compte → Mes annonces, cliquez sur « 🗑️ Supprimer » sous l\'annonce concernée. La suppression est définitive.']
-      ]
+  /* ---------- PAGES INFO / LÉGALES DU FOOTER (13 pages éditables dans Supabase) ---------- */
+  FOOTER_PAGES_DEF: [
+    {
+      key:'a-propos', group:'Plateforme', icon:'🌍', label:'À propos',
+      title:'À propos d’Airbubess',
+      content:`Airbubess est une plateforme sénégalaise de petites annonces qui met en relation acheteurs, vendeurs particuliers et professionnels dans les 14 régions du Sénégal (Dakar, Thiès, Saint-Louis, Kaolack, Ziguinchor, Touba et au-delà).
+
+## Notre mission
+Faciliter l'achat, la vente et la location de biens et services au quotidien grâce à un outil rapide, clair, gratuit pour les particuliers et adapté aux réalités locales (prix en FCFA, paiements mobiles Wave et Orange Money, échanges directs par téléphone ou messagerie).
+
+## Ce que vous trouvez sur Airbubess
+- Immobilier : location, vente d'appartements, maisons, terrains et locaux commerciaux.
+- Véhicules : voitures d'occasion, motos, utilitaires, pièces détachées et services auto.
+- High-tech, électroménager, mode, maison, emploi et services de proximité.
+- Boutiques Pro dédiées aux commerçants, agences et entreprises au Sénégal.
+
+## Une plateforme de confiance
+Toutes les annonces déposées sont soumises à un contrôle avant mise en ligne afin de limiter les arnaques, les doublons et les contenus non conformes. Airbubess agit uniquement comme intermédiaire de mise en relation : les transactions se concluent directement entre acheteurs et vendeurs.`
     },
-    'securite-connexion': {
-      icon:'🔐', title:'Sécurité Connexion',
-      intro:'Votre compte et vos transactions sont précieux. Voici les règles d\'or pour vous connecter et échanger en toute sécurité sur Airbubess.',
-      sections:[
-        ['Ne partagez jamais votre code de vérification', 'Lors de la connexion, Airbubess vous envoie un code à usage unique par SMS ou email. Ce code est strictement personnel : un vrai agent Airbubess ne vous le demandera JAMAIS, ni par téléphone, ni par WhatsApp, ni par email. Toute personne qui vous le demande tente d\'accéder à votre compte.'],
-        ['Vérifiez l\'adresse du site', 'Avant de vous connecter, contrôlez que l\'adresse du site est bien celle d\'Airbubess. Méfiez-vous des liens reçus par message qui imitent notre nom de domaine (orthographe légèrement différente, caractères ajoutés). En cas de doute, tapez vous-même l\'adresse dans votre navigateur.'],
-        ['Reconnaissez les tentatives de phishing', 'Les messages d\'urgence (« votre compte va être bloqué », « annonce signalée, cliquez ici ») sont des signatures classiques d\'hameçonnage. Ne cliquez pas sur les liens suspects et ne renseignez jamais vos identifiants depuis un lien reçu par message.'],
-        ['Sur un appareil partagé ou public', 'Pensez à vous déconnecter après utilisation et ne cochez jamais « rester connecté » sur un ordinateur partagé. Évitez d\'enregistrer vos identifiants dans le navigateur d\'un appareil qui ne vous appartient pas.'],
-        ['Échanges et paiements sécurisés', 'Rencontrez le vendeur dans un lieu public, vérifiez l\'article avant de payer, et méfiez-vous des prix anormalement bas ou des acheteurs pressés qui veulent payer à distance sans voir l\'article. Privilégiez la messagerie intégrée plutôt que des contacts externes.'],
-        ['Un comportement anormal sur votre compte ?', 'Si vous constatez une connexion ou une action que vous n\'avez pas faite, changez immédiatement votre numéro de vérification auprès de votre opérateur, déconnectez-vous de tous les appareils et signalez le problème à notre support.']
-      ]
+    {
+      key:'comment-ca-marche', group:'Plateforme', icon:'⚙️', label:'Comment ça marche',
+      title:'Comment ça marche ?',
+      content:`Acheter ou vendre sur Airbubess est simple, rapide et accessible sur téléphone comme sur ordinateur.
+
+## 1. Publier une annonce en quelques minutes
+- Créez gratuitement votre compte avec votre numéro sénégalais ou votre email.
+- Cliquez sur « + Déposer une annonce », sélectionnez la catégorie et la localisation (région, ville, quartier).
+- Ajoutez un titre clair, un prix juste en FCFA, une description honnête et de belles photos.
+- Validez : notre équipe de modération vérifie votre annonce avant publication.
+
+## 2. Trouver la bonne offre
+- Utilisez la barre de recherche, les catégories et les filtres par région ou budget.
+- Consultez les détails de l'annonce et vérifiez le profil du vendeur.
+- Contactez directement le vendeur par téléphone ou via la messagerie intégrée Airbubess.
+
+## 3. Conclure en toute sécurité
+- Convenez d'un rendez-vous dans un lieu public et fréquenté.
+- Inspectez attentivement l'article (ou visitez le bien immobilier) avant tout paiement.
+- Payez à la remise en espèces, par Wave ou par Orange Money après vérification.`
     },
-    'conditions': {
-      icon:'📜', title:'Conditions d\'utilisation',
-      intro:'Les présentes Conditions d\'utilisation régissent l\'accès et l\'usage de la plateforme Airbubess. En utilisant le site ou l\'application, vous acceptez ces conditions sans réserve.',
-      sections:[
-        ['1. Objet de la plateforme', 'Airbubess est une plateforme de petites annonces qui met en relation des vendeurs et des acheteurs au Sénégal. Airbubess n\'est ni partie aux transactions, ni vendeur, ni transporteur : les contrats se concluent directement entre utilisateurs.'],
-        ['2. Inscription et compte', 'L\'inscription se fait via un numéro de téléphone sénégalais ou une adresse email validés par code de vérification. Vous vous engagez à fournir des informations exactes, à ne pas créer de compte au nom d\'un tiers et à ne pas usurper l\'identité d\'autrui. Un compte peut être suspendu en cas de fraude ou de non-respect des présentes conditions.'],
-        ['3. Dépôt d\'annonces', 'Vous ne pouvez publier que des annonces conformes à la loi sénégalaise et au règlement intérieur de la plateforme. Sont notamment interdits : les biens contrefaits ou volés, les animaux d\'espèces protégées, les produits stupéfiants, les armes, les contenus à caractère haineux ou pornographiques, ainsi que les offres trompeuses. Chaque annonce est soumise à modération avant publication.'],
-        ['4. Transactions entre utilisateurs', 'Les prix, conditions de livraison et garanties sont négociés directement entre vendeur et acheteur. Airbubess recommande la prudence : rencontre en lieu public, vérification de l\'article avant paiement, aucune avance de frais versée à un inconnu.'],
-        ['5. Modération et sanctions', 'Afin de garantir la qualité du service, Airbubess peut refuser, masquer ou supprimer toute annonce non conforme, avertir, suspendre ou bloquer un compte contrevenant, sans que l\'utilisateur puisse prétendre à une quelconque indemnité.'],
-        ['6. Responsabilité', 'Airbubess déploie des moyens raisonnables pour assurer la disponibilité du service mais ne peut garantir une disponibilité ininterrompue. La responsabilité d\'Airbubess ne saurait être engagée pour les litiges commerciaux, la qualité, la légalité ou la livraison des biens et services proposés par les utilisateurs.'],
-        ['7. Droit applicable', 'Les présentes conditions sont soumises au droit sénégalais. Tout litige sera soumis aux tribunaux compétents de Dakar, après tentative de résolution amiable.']
-      ]
+    {
+      key:'blog', group:'Plateforme', icon:'📰', label:'Blog',
+      title:'Blog & Conseils Airbubess',
+      content:`Retrouvez nos guides pratiques pour acheter malin, vendre plus vite et réussir votre activité en ligne au Sénégal.
+
+## Bien vendre sur Internet au Sénégal
+- Prenez des photos lumineuses sous plusieurs angles, sans flou ni filigrane publicitaire.
+- Indiquez un prix réaliste en FCFA et précisez si le prix est négociable.
+- Décrivez l'état réel de l'article (neuf, très bon état, occasion), ses accessoires et votre quartier pour rassurer l'acheteur.
+
+## Réussir son achat d'occasion
+- Comparez plusieurs annonces similaires à Dakar, Thiès ou dans votre région.
+- Posez des questions précises dans la messagerie intégrée avant de vous déplacer.
+- Testez toujours le produit sur place (téléphone, ordinateur, électroménager, véhicule) avant de payer.
+
+## Développer sa Boutique Pro
+- Soignez votre description de boutique et regroupez tout votre catalogue dans votre vitrine partageable sur WhatsApp et Facebook.
+- Activez les options de mise en avant (Urgent, Premium) pour vos offres phares.`
     },
-    'confidentialite': {
-      icon:'🛡️', title:'Politique de confidentialité',
-      intro:'Airbubess attache une grande importance à la protection de vos données personnelles. Cette politique explique quelles données nous collectons, pourquoi, et quels sont vos droits.',
-      sections:[
-        ['Données collectées', 'Lors de l\'inscription : votre numéro de téléphone ou votre adresse email, et le nom que vous choisissez d\'afficher. Lors du dépôt d\'annonce : le contenu de l\'annonce, les photos, la localisation (région, ville, quartier) et vos coordonnées de contact. Lors de vos échanges : les messages de la messagerie intégrée. Données techniques : type d\'appareil, navigateur et pages visitées, à des fins de sécurité et d\'amélioration du service.'],
-        ['Utilisation des données', 'Vos données servent exclusivement à : créer et gérer votre compte, publier et afficher vos annonces, mettre en relation acheteurs et vendeurs, assurer la modération et la sécurité de la plateforme, et vous informer de l\'évolution de votre compte ou de vos annonces.'],
-        ['Partage des données', 'Vos annonces et votre nom public sont visibles par tous les visiteurs. Votre numéro de téléphone n\'est révélé à un acheteur que lorsque vous l\'affichez volontairement via le bouton dédié. Airbubess ne vend ni ne loue vos données personnelles à des tiers.'],
-        ['Durée de conservation', 'Les données de compte sont conservées pendant la durée d\'utilisation de la plateforme, puis archivées pendant une durée limitée pour répondre aux obligations légales, avant suppression définitive.'],
-        ['Vos droits', 'Conformément à la loi n° 2008-12 du 25 janvier 2008 portant Code du numérique du Sénégal, vous disposez d\'un droit d\'accès, de rectification, d\'opposition et de suppression de vos données. Pour exercer ces droits, contactez notre support depuis la page « Nous contacter ». Vous pouvez également saisir la Commission de protection des Données Personnelles (CDP) du Sénégal.'],
-        ['Sécurité', 'Nous mettons en œuvre des mesures techniques et organisationnelles adaptées (chiffrement des échanges, accès restreints) pour protéger vos données contre tout accès non autorisé, perte ou altération.']
-      ]
+    {
+      key:'faq', group:'Assistance', icon:'❓', label:'FAQ',
+      title:'FAQ — Questions fréquentes',
+      content:`Retrouvez ici les réponses aux questions les plus posées sur Airbubess. Pour toute autre question, notre équipe reste disponible via la page « Nous contacter ».
+
+## Comment déposer une annonce ?
+Cliquez sur « + Déposer une annonce », choisissez la catégorie, remplissez les informations (titre, description, prix, photos, localisation) et validez. Votre annonce est examinée par notre équipe de modération avant publication.
+
+## La publication d'annonces est-elle gratuite ?
+Oui, déposer une annonce est gratuit sur Airbubess pour les particuliers. Des options de mise en avant (badge Urgent, badge Premium) et la Boutique Pro sont proposées pour renforcer la visibilité des vendeurs qui souhaitent vendre plus vite.
+
+## Comment contacter un vendeur ?
+Sur chaque annonce, utilisez « Afficher le numéro » pour appeler directement le vendeur ou « Contacter par message » pour discuter via la messagerie intégrée Airbubess.
+
+## Qu'est-ce que la vitrine et l'Espace Annonceur ?
+L'Espace Annonceur vous fournit un lien public vers votre vitrine présentant votre boutique et toutes vos annonces. Partagez ce lien directement sur WhatsApp, Facebook ou vos statuts.
+
+## Pourquoi mon annonce est-elle « En attente » ou « Refusée » ?
+Toute annonce est vérifiée avant publication. Si elle est refusée, le motif précis est indiqué dans « Mes annonces » (contenu interdit, suspicion de contrefaçon, prix incohérent…). Vous pouvez la corriger puis la redéposer.
+
+## Comment signaler une arnaque ou un contenu suspect ?
+Cliquez sur le bouton « Signaler cette annonce » présent sur chaque fiche. Notre équipe examine chaque signalement et retire rapidement les contenus frauduleux.
+
+## Comment supprimer mon annonce ?
+Dans Mon compte → Mes annonces, cliquez sur « Supprimer » sous l'annonce concernée. La suppression est définitive.`
     },
-    'cookies': {
-      icon:'🍪', title:'Politique en matière de cookies',
-      intro:'Cette page explique ce que sont les cookies, lesquels Airbubess utilise et comment vous pouvez les contrôler depuis votre navigateur.',
-      sections:[
-        ['Qu\'est-ce qu\'un cookie ?', 'Un cookie est un petit fichier déposé sur votre appareil (ordinateur, smartphone, tablette) lors de la visite d\'un site web. Il permet notamment de mémoriser vos préférences et d\'assurer le bon fonctionnement du service.'],
-        ['Cookies essentiels utilisés', 'Airbubess utilise uniquement des cookies et stockages locaux strictement nécessaires : session de connexion (pour rester identifié entre deux pages), préférences d\'affichage, et sécurité (protection contre la fraude). Ces cookies ne nécessitent pas de consentement préalable car ils sont indispensables au service que vous demandez.'],
-        ['Mesure d\'audience', 'Nous pouvons recueillir des statistiques anonymisées de fréquentation (pages consultées, durée de visite) afin d\'améliorer la plateforme. Ces données ne permettent pas de vous identifier personnellement.'],
-        ['Gestion des cookies', 'Vous pouvez à tout moment configurer votre navigateur pour accepter, refuser ou supprimer les cookies (généralement dans « Paramètres » → « Confidentialité » ou « Sécurité »). Attention : le blocage des cookies essentiels peut empêcher le fonctionnement de certaines fonctionnalités, comme la connexion à votre compte.'],
-        ['Durée de conservation', 'Les cookies de session sont supprimés à la fermeture du navigateur. Les cookies de préférences sont conservés au maximum 12 mois, sauf suppression anticipée de votre part.']
-      ]
+    {
+      key:'conseils-securite', group:'Assistance', icon:'🛡️', label:'Conseils de sécurité',
+      title:'Conseils de sécurité',
+      content:`La sécurité de nos utilisateurs est une priorité. Appliquez systématiquement ces bonnes pratiques lors de vos transactions au Sénégal.
+
+## Rencontrez toujours le vendeur en personne
+- Privilégiez un lieu public, animé et en journée (centre commercial, station-service, place publique).
+- Pour les montants importants (véhicules, immobilier, matériel professionnel), venez accompagné et vérifiez tous les documents officiels (carte grise, titre foncier, facture).
+
+## Ne versez jamais d'avance sans vérification
+- Ne payez jamais de frais de réservation, de transport ou de « déblocage » par Wave ou Orange Money à une personne que vous n'avez pas encore rencontrée.
+- Méfiez-vous des prix anormalement bas ou des vendeurs qui se disent pressés ou à l'étranger.
+
+## Vérifiez l'article avant paiement
+- Testez les appareils électroniques, électroménagers ou véhicules sur place avant de conclure.
+- Utilisez la messagerie intégrée Airbubess pour conserver une trace écrite de vos échanges.
+
+## Signalez tout comportement suspect
+Utilisez immédiatement le bouton « Signaler » présent sur l'annonce concernée afin que notre modération intervienne.`
     },
-    'dsa': {
-      icon:'⚖️', title:'Loi sur les services numériques',
-      intro:'Airbubess s\'engage à offrir un environnement numérique sûr, transparent et conforme au cadre légal applicable aux services numériques, notamment au Sénégal.',
-      sections:[
-        ['Cadre légal de référence', 'En tant que plateforme de petites annonces opérant au Sénégal, Airbubess se conforme au Code du numérique (loi n° 2008-12 du 25 janvier 2008 et ses modifications), aux textes relatifs à la protection des données personnelles et aux règles de la cybersécurité, ainsi qu\'aux meilleures pratiques internationales des places de marché en ligne.'],
-        ['Signalement des contenus illicites', 'Chaque annonce et chaque message dispose d\'un mécanisme de signalement accessible à tous. Les signalements sont traités avec diligence : les contenus manifestement illicites (arnaques, biens interdits, contrefaçons, discours haineux) sont retirés dans les meilleurs délais et leur auteur peut être suspendu.'],
-        ['Transparence de la modération', 'Les annonceurs sont informés du motif précis en cas de refus ou de retrait de leur annonce. Des recours internes sont ouverts : tout utilisateur peut contester une décision de modération auprès de notre support, qui examine chaque demande individuellement.'],
-        ['Traçabilité des annonceurs professionnels', 'Les comptes professionnels (Boutique Pro) fournissent des informations vérifiables sur leur activité. Cette traçabilité renforce la confiance des consommateurs et facilite l\'action des autorités en cas de litige.'],
-        ['Protection des mineurs', 'L\'usage d\'Airbubess est réservé aux personnes majeures ou autorisées par leur représentant légal. Les contenus inadaptés aux mineurs sont proscrits et retirés dès signalement.'],
-        ['Coopération avec les autorités', 'Airbubess coopère de bonne foi avec les autorités compétentes (ARTP, CDP, forces de l\'ordre) dans le cadre légal, notamment pour lutter contre la fraude en ligne et protéger les utilisateurs.'],
-        ['Information des utilisateurs', 'Cette page sera mise à jour à chaque évolution notable de nos obligations. La date de la dernière mise à jour figure en bas de chaque page légale du site.']
-      ]
+    {
+      key:'securite-connexion', group:'Assistance', icon:'🔐', label:'Sécurité Connexion',
+      title:'Sécurité Connexion',
+      content:`Votre compte et vos échanges sont précieux. Voici les règles essentielles pour vous connecter en toute sécurité sur Airbubess.
+
+## Ne partagez jamais vos identifiants ni codes
+Votre mot de passe et vos codes de vérification sont strictement personnels. Un membre de l'équipe Airbubess ne vous les demandera JAMAIS par téléphone, SMS, WhatsApp ou email.
+
+## Vérifiez toujours l'adresse du site
+Avant de saisir vos identifiants, contrôlez que vous êtes bien sur l'adresse officielle d'Airbubess. Méfiez-vous des liens reçus par message qui imitent notre nom.
+
+## Reconnaissez les tentatives d'hameçonnage (phishing)
+Les messages alarmistes (« votre compte va être bloqué », « cliquez ici pour valider ») sont des tentatives d'arnaque. Ne cliquez jamais sur un lien douteux.
+
+## Appareils partagés ou publics
+Déconnectez-vous systématiquement après votre session sur un ordinateur partagé et n'enregistrez pas vos identifiants dans le navigateur.
+
+## Activité inhabituelle
+Si vous remarquez une connexion suspecte, changez immédiatement votre mot de passe et contactez notre équipe via la page « Nous contacter ».`
+    },
+    {
+      key:'contact', group:'Assistance', icon:'✉️', label:'Nous contacter',
+      title:'Nous contacter',
+      content:`Notre équipe support est à votre écoute pour vous accompagner sur Airbubess : question sur une annonce, signalement, Boutique Pro, partenariat publicitaire ou demande liée à vos données personnelles.
+
+## Horaires d'assistance
+Du lundi au samedi, de 9h00 à 19h00 (heure de Dakar, GMT).
+
+## Avant de nous écrire
+Pour un traitement rapide, précisez :
+- Votre nom et votre numéro de téléphone ou email de compte.
+- Le titre ou le lien de l'annonce concernée (si applicable).
+- Une description claire de votre demande ou capture d'écran du problème.
+
+## Partenariats & publicité
+Les entreprises, banques, assurances et annonceurs souhaitant apparaître sur les bannières sponsorisées ou le simulateur de crédit peuvent nous contacter via les coordonnées ci-dessous.`
+    },
+    {
+      key:'conditions', group:'Légal', icon:'📜', label:'Conditions d’utilisation',
+      title:'Conditions d’utilisation',
+      content:`Les présentes Conditions d'utilisation régissent l'accès et l'usage de la plateforme Airbubess au Sénégal. En utilisant le site, vous acceptez ces conditions sans réserve.
+
+## 1. Objet de la plateforme
+Airbubess est une plateforme de petites annonces qui met en relation des vendeurs et des acheteurs au Sénégal. Airbubess n'est ni partie aux transactions, ni vendeur, ni transporteur : les contrats se concluent directement entre utilisateurs.
+
+## 2. Inscription et compte
+Vous vous engagez à fournir des informations exactes et à ne pas usurper l'identité d'un tiers. Un compte peut être suspendu en cas de fraude, d'abus ou de non-respect des présentes conditions.
+
+## 3. Dépôt d'annonces
+Seules les annonces conformes à la loi sénégalaise sont autorisées. Sont strictement interdits : les biens volés ou contrefaits, les espèces protégées, les stupéfiants, les armes, les contenus haineux ou pornographiques, et toute offre trompeuse. Chaque annonce est soumise à modération avant publication.
+
+## 4. Transactions entre utilisateurs
+Les prix, modalités de paiement et livraisons sont négociés directement entre vendeur et acheteur. Airbubess recommande la rencontre en lieu public et la vérification de l'article avant paiement.
+
+## 5. Modération et sanctions
+Airbubess se réserve le droit de refuser, masquer ou supprimer toute annonce non conforme, ainsi que de suspendre tout compte contrevenant, sans indemnité.
+
+## 6. Responsabilité
+Airbubess met tout en œuvre pour assurer la continuité du service mais ne saurait être tenu responsable des litiges commerciaux, de la qualité ou de la livraison des biens et services proposés par les utilisateurs.
+
+## 7. Droit applicable
+Les présentes conditions sont régies par le droit sénégalais. Tout litige relève des juridictions compétentes de Dakar.`
+    },
+    {
+      key:'confidentialite', group:'Légal', icon:'🔒', label:'Politique de confidentialité',
+      title:'Politique de confidentialité',
+      content:`Airbubess attache une importance majeure à la protection de vos données personnelles.
+
+## Données collectées
+- Compte utilisateur : nom affiché, numéro de téléphone ou adresse email.
+- Annonces déposées : titre, description, prix, photos et localisation (région, ville, quartier).
+- Messagerie et sécurité : messages échangés sur la plateforme et données techniques nécessaires à la prévention des fraudes.
+
+## Utilisation des données
+Vos données servent uniquement à gérer votre compte, publier vos annonces, mettre en relation acheteurs et vendeurs, assurer la modération et améliorer le service. Airbubess ne vend ni ne loue vos données personnelles à des tiers.
+
+## Partage et visibilité
+Le contenu public de vos annonces est visible par tous les visiteurs. Votre numéro de téléphone n'est affiché aux acheteurs intéressés que sur action dédiée.
+
+## Conservation et sécurité
+Les données sont protégées par des mesures techniques adaptées (chiffrement des échanges, accès restreints, politiques de sécurité base de données). Elles sont conservées pendant la durée d'utilisation du compte puis supprimées selon les obligations légales.
+
+## Vos droits (Loi n° 2008-12 du Sénégal)
+Conformément à la législation sénégalaise sur la protection des données personnelles, vous disposez d'un droit d'accès, de rectification, d'opposition et de suppression de vos données via la page « Nous contacter ». Vous pouvez également saisir la Commission de protection des Données Personnelles (CDP).`
+    },
+    {
+      key:'cookies', group:'Légal', icon:'🍪', label:'Politique en matière de cookies',
+      title:'Politique en matière de cookies',
+      content:`Cette page explique quels cookies et stockages locaux sont utilisés par Airbubess et comment les gérer depuis votre navigateur.
+
+## Qu'est-ce qu'un cookie ?
+Un cookie (ou stockage local) est un petit fichier enregistré sur votre téléphone ou ordinateur lors de votre visite. Il permet d'assurer le bon fonctionnement du site et de mémoriser vos préférences.
+
+## Cookies strictement nécessaires
+Airbubess utilise des stockages essentiels pour :
+- Maintenir votre session utilisateur connectée.
+- Mémoriser vos favoris et préférences d'affichage.
+- Protéger la plateforme contre les abus et accès non autorisés.
+
+## Mesure d'audience
+Des statistiques globales et anonymisées peuvent être utilisées pour améliorer les performances et l'ergonomie de la plateforme.
+
+## Gestion de vos préférences
+Vous pouvez à tout moment bloquer ou supprimer les cookies depuis les paramètres de votre navigateur (Confidentialité / Sécurité). Le blocage des cookies essentiels peut toutefois perturber la connexion à votre compte.`
+    },
+    {
+      key:'dsa', group:'Légal', icon:'⚖️', label:'Loi sur les services numériques',
+      title:'Loi sur les services numériques',
+      content:`Airbubess s'engage à maintenir un espace numérique sûr, transparent et respectueux de la réglementation applicable au Sénégal.
+
+## Cadre légal de référence
+Airbubess respecte les principes du Code du numérique sénégalais (loi n° 2008-12 du 25 janvier 2008 et ses textes d'application), les règles de cybersécurité et de protection des données personnelles, ainsi que les standards internationaux de transparence des plateformes en ligne.
+
+## Signalement des contenus illicites
+Chaque annonce comporte un outil de signalement simple. Les contenus manifestement illicites (arnaques, contrefaçons, produits interdits, discours haineux) sont traités en priorité et retirés dès vérification.
+
+## Transparence de la modération
+En cas de refus ou de retrait d'une annonce, l'annonceur est informé du motif précis et peut contacter le support pour demander un réexamen.
+
+## Protection des mineurs et coopération
+L'utilisation de la plateforme est réservée aux personnes majeures ou autorisées par un représentant légal. Airbubess coopère de bonne foi avec les autorités compétentes (ARTP, CDP, justice) dans le cadre légal.`
+    },
+    {
+      key:'boutique-pro', group:'Professionnels', icon:'🏪', label:'Ouvrir une Boutique Pro',
+      title:'Ouvrir une Boutique Pro',
+      content:`Passez au niveau supérieur sur Airbubess avec un espace professionnel pensé pour les commerçants, agences immobilières, concessionnaires et prestataires au Sénégal.
+
+## Les avantages de la Boutique Pro
+- Un badge officiel « Pro » qui inspire immédiatement confiance aux acheteurs.
+- Une page vitrine dédiée regroupant toutes vos annonces et votre présentation commerciale.
+- Un lien facile à partager dans vos statuts WhatsApp, Facebook, Instagram ou sur vos cartes de visite.
+- Une meilleure visibilité dans les résultats de recherche et sur la page d'accueil.
+
+## Comment activer votre Boutique Pro ?
+- Créez votre compte ou connectez-vous à votre espace personnel.
+- Allez dans « Mon compte → Paramètres » et activez le mode Boutique Pro.
+- Ajoutez la description de votre activité et commencez à publier vos offres.`
+    },
+    {
+      key:'mise-en-avant', group:'Professionnels', icon:'🚀', label:'Options de mise en avant',
+      title:'Options de mise en avant',
+      content:`Multipliez les appels et messages sur vos annonces grâce aux options de visibilité Airbubess.
+
+## Badge « Urgent »
+Idéal pour vendre rapidement un bien, un véhicule ou un article en stock. Le badge attire immédiatement l'œil des acheteurs dans les listes et la recherche.
+
+## Badge « Premium »
+Votre annonce est mise en avant dans la section dédiée « Annonces Premium » tout en haut de la page d'accueil pour capter un maximum de visites qualifiées dès l'ouverture du site.
+
+## Partenariats & bannières sponsorisées
+Vous représentez une marque, une banque, un service de livraison ou une entreprise au Sénégal ? Diffusez vos campagnes dans les bannières partenaires de la page d'accueil ou dans le simulateur de crédit. Contactez notre équipe depuis la page « Nous contacter » pour obtenir nos tarifs.`
     }
+  ],
+
+  formatFooterPageContent(raw){
+    const text = String(raw || '').replace(/\r\n/g, '\n').trim();
+    if(!text) return '<p style="color:var(--text-muted);">Aucun contenu renseigné pour le moment.</p>';
+    const blocks = text.split(/\n{2,}/);
+    return blocks.map(block=>{
+      const lines = block.split('\n').map(l=>l.trim()).filter(Boolean);
+      if(!lines.length) return '';
+      let html = '';
+      let listItems = [];
+      const flushList = ()=>{
+        if(listItems.length){
+          html += `<ul style="font-size:13.5px;line-height:1.75;color:#374151;margin:4px 0 10px 18px;padding:0;">${listItems.map(li=>`<li>${this.escapeHtml(li)}</li>`).join('')}</ul>`;
+          listItems = [];
+        }
+      };
+      for(const line of lines){
+        if(line.startsWith('## ')){
+          flushList();
+          html += `<div class="info-section" style="margin-top:16px;"><h3>${this.escapeHtml(line.slice(3).trim())}</h3></div>`;
+        } else if(line.startsWith('- ') || line.startsWith('• ')){
+          listItems.push(line.slice(2).trim());
+        } else {
+          flushList();
+          html += `<p style="font-size:13.5px;line-height:1.75;color:#374151;margin:0 0 8px;">${this.escapeHtml(line)}</p>`;
+        }
+      }
+      flushList();
+      return html;
+    }).join('');
   },
+
   renderInfoPage(pageId){
-    const page = this.INFO_PAGES[pageId];
-    if(!page){
+    const aliases = { 'a_propos':'a-propos', 'comment_ca_marche':'comment-ca-marche', 'securite':'conseils-securite', 'pro':'boutique-pro', 'boost':'mise-en-avant' };
+    const key = aliases[pageId] || pageId;
+    const def = this.FOOTER_PAGES_DEF.find(p=>p.key===key);
+    if(!def){
       document.getElementById('app').innerHTML = `<div class="empty-state"><p>Page introuvable.</p><button class="btn-primary" onclick="App.go('home')">Retour à l'accueil</button></div>`;
       return;
     }
-    let body = '';
-    if(page.qa){
-      body = `<div class="info-qa-list">${page.qa.map(([q,a])=>`
-        <div class="info-qa"><b>${q}</b><span>${a}</span></div>`).join('')}</div>`;
-    } else if(page.sections){
-      body = page.sections.map(([h,...ps])=>`
-        <div class="info-section"><h3>${h}</h3>${ps.map(p=>`<p>${p}</p>`).join('')}</div>`).join('');
+    const saved = (this.state.siteSettings && this.state.siteSettings.footerPages && this.state.siteSettings.footerPages[key]) || null;
+    const title = (saved && saved.title && saved.title.trim()) ? saved.title.trim() : def.title;
+    const content = (saved && typeof saved.content === 'string' && saved.content.trim()) ? saved.content : def.content;
+    const updatedLabel = (saved && saved.updatedAt)
+      ? (() => { try { return new Date(saved.updatedAt).toLocaleDateString('fr-FR', { year:'numeric', month:'long', day:'numeric' }); } catch(e){ return ''; } })()
+      : '';
+
+    let extraHTML = '';
+    if(key === 'contact'){
+      const contactText = (this.state.siteSettings && this.state.siteSettings.footerContact || '').trim();
+      if(contactText){
+        extraHTML = `<div class="info-section"><h3>Coordonnées directes</h3><div style="background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px 14px;font-size:13.5px;line-height:1.75;color:#1F2937;">${contactText.split(/\n+/).map(l=>`<div>${this.escapeHtml(l)}</div>`).join('')}</div></div>`;
+      }
+    } else if(key === 'boutique-pro'){
+      extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('post')">Déposer une annonce Pro</button></div>`;
+    } else if(key === 'mise-en-avant'){
+      extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('info','contact')">Contacter l'équipe commerciale</button></div>`;
     }
+
     document.getElementById('app').innerHTML = `
       <div style="font-size:12.5px;color:var(--text-muted);margin:16px 0 4px;">
-        <a onclick="App.go('home')" style="cursor:pointer;">Accueil</a> › <span>${page.title}</span>
+        <a onclick="App.go('home')" style="cursor:pointer;">Accueil</a> › <span>${this.escapeHtml(title)}</span>
       </div>
       <div class="info-page">
-        <h1>${page.icon} ${page.title}</h1>
-        <p class="info-intro">${page.intro}</p>
-        ${body}
-        <div class="info-updated">Dernière mise à jour : septembre 2026 · <a onclick="App.go('home')" style="cursor:pointer;text-decoration:underline;">Retour à l'accueil</a></div>
+        <h1>${def.icon} ${this.escapeHtml(title)}</h1>
+        ${this.formatFooterPageContent(content)}
+        ${extraHTML}
+        <div class="info-updated">${updatedLabel ? `Dernière mise à jour : ${this.escapeHtml(updatedLabel)} · ` : ''}<a onclick="App.go('home')" style="cursor:pointer;text-decoration:underline;">Retour à l'accueil</a></div>
       </div>`;
   },
   renderProInfo(){
-    document.getElementById('app').innerHTML = `
-      <div class="form-shell">
-        <h3>🏪 Ouvrir une Boutique Pro</h3>
-        <p>Passez en compte professionnel pour bénéficier du badge <b>Pro</b>, d'une page boutique personnalisée et d'une meilleure visibilité auprès des acheteurs.</p>
-        <p>Rendez-vous dans <b>Mon compte → Paramètres</b> pour activer votre Boutique Pro, ou choisissez "Boutique Pro" lors du dépôt de votre prochaine annonce.</p>
-        <button class="btn-primary" onclick="App.go('post')">Déposer une annonce Pro</button>
-      </div>`;
+    this.renderInfoPage('boutique-pro');
   },
   renderSafetyInfo(){
-    document.getElementById('app').innerHTML = `
-      <div class="form-shell">
-        <h3>🛡️ Conseils de sécurité</h3>
-        <ul style="font-size:14px;line-height:1.8;">
-          <li>Privilégiez les rencontres dans des lieux publics et fréquentés.</li>
-          <li>Ne payez jamais avant d'avoir vu l'article en personne.</li>
-          <li>Méfiez-vous des prix anormalement bas.</li>
-          <li>Signalez toute annonce suspecte via le bouton "Signaler".</li>
-        </ul>
-      </div>`;
+    this.renderInfoPage('conseils-securite');
   },
 
   /* ---------- ASSISTANTE IA (guide et assistante du site) ---------- */
