@@ -6477,16 +6477,175 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     this.renderInfoPage('conseils-securite');
   },
 
-  /* ---------- ASSISTANTE IA (guide et assistante du site) ---------- */
+  /* ---------- ASSISTANTE IA (100 % côté client · Gemini 2.5 Flash + annonces Supabase) ---------- */
   AI_WELCOME(){
-    return "Bonjour 👋 Bienvenue sur Airbubess ! Je suis votre assistante virtuelle.\nPosez-moi vos questions : déposer une annonce, contacter un vendeur, Boutique Pro, sécurité… Je vous guide pas à pas !";
+    return "Bonjour 👋 Bienvenue sur **Airbubess** ! Je suis votre assistant officiel.\nJe peux vous aider à **trouver une annonce**, **déposer une annonce**, **créer un compte**, **contacter un vendeur**, **éviter les arnaques** ou **ouvrir une Boutique Pro** (en français, wolof ou anglais).";
+  },
+  getGeminiApiKey(){
+    const winCfg = (typeof window !== 'undefined' && window.__AIRBUBESS_CONFIG__) || {};
+    const metaKey = document.querySelector('meta[name="gemini-api-key"]')?.getAttribute('content') || '';
+    return String(winCfg.geminiApiKey || metaKey || '').trim();
+  },
+  aiNormalizeText(str){
+    return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  },
+  aiFormatAdPrice(ad){
+    if(ad.gratuit || !Number(ad.price)) return 'Gratuit';
+    return `${Number(ad.price).toLocaleString('fr-FR')} FCFA`;
+  },
+  findRelevantApprovedAds(query, limit = 12){
+    const validAds = (this.state.ads || []).filter(a => a && a.status === 'Validee');
+    if(!validAds.length) return { total: 0, matched: false, items: [] };
+    const stopWords = new Set(['je','tu','il','elle','nous','vous','ils','un','une','des','le','la','les','de','du','d','et','ou','en','au','aux','sur','pour','par','avec','dans','mon','ma','mes','ton','ta','tes','que','qui','quoi','est','sont','avoir','veux','cherche','recherche','trouver','annonce','annonces','airbubess','bonjour','salut','bonsoir','merci','svp','plait','please','find','looking','for','the','and','want','need']);
+    const tokens = this.aiNormalizeText(query)
+      .split(/[^a-z0-9]+/)
+      .filter(t => t.length >= 2 && !stopWords.has(t));
+
+    if(tokens.length){
+      const scored = validAds.map(ad => {
+        const hayTitle = this.aiNormalizeText(ad.title);
+        const hayMeta = this.aiNormalizeText([ad.category, ad.subcategory, ad.region, ad.ville, ad.quartier].join(' '));
+        const hayDesc = this.aiNormalizeText(ad.description);
+        let score = 0;
+        for(const tok of tokens){
+          if(hayTitle.includes(tok)) score += 5;
+          if(hayMeta.includes(tok)) score += 3;
+          if(hayDesc.includes(tok)) score += 1;
+        }
+        return { ad, score };
+      }).filter(x => x.score > 0);
+
+      if(scored.length){
+        scored.sort((a,b) => (b.score - a.score) || ((b.ad.createdAt || 0) - (a.ad.createdAt || 0)));
+        return { total: validAds.length, matched: true, items: scored.slice(0, limit).map(x => x.ad) };
+      }
+    }
+
+    const recent = [...validAds].sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, Math.min(limit, 8));
+    return { total: validAds.length, matched: false, items: recent };
+  },
+  buildAssistantAdsContext(query){
+    const { total, matched, items } = this.findRelevantApprovedAds(query, 12);
+    if(!total){
+      return "Aucune annonce approuvée n'est chargée pour le moment.";
+    }
+    const header = matched
+      ? `Annonces approuvées correspondant à la demande (${items.length} affichées sur ${total} en ligne) :`
+      : `Exemples d'annonces approuvées récentes (${items.length} affichées sur ${total} en ligne) :`;
+    const lines = items.map(ad => {
+      const loc = [ad.quartier, ad.ville, ad.region].filter(Boolean).join(', ') || 'Sénégal';
+      const cat = [ad.category, ad.subcategory].filter(Boolean).join(' / ');
+      const desc = String(ad.description || '').replace(/\s+/g, ' ').trim().slice(0, 110);
+      return `- [ID:${ad.id}] "${ad.title}" | Prix: ${this.aiFormatAdPrice(ad)} | Catégorie: ${cat} | Lieu: ${loc}${desc ? ' | Détails: ' + desc : ''}`;
+    });
+    return `${header}\n${lines.join('\n')}`;
+  },
+  AI_SYSTEM_PROMPT(adsContext){
+    return [
+      "Tu es l'assistant officiel d'Airbubess, la plateforme de petites annonces en ligne au Sénégal (immobilier, véhicules, emploi, services, électronique, mode, maison, etc.).",
+      "Règles de réponse :",
+      "- Réponds en français par défaut. Si le visiteur t'écrit en wolof ou en anglais, réponds naturellement dans cette même langue.",
+      "- Sois chaleureux, clair, utile et concis (réponses courtes et faciles à lire sur mobile, listes à puces simples si utile).",
+      "- N'invente JAMAIS de fausses annonces, de faux prix, de faux numéros de téléphone ou d'annonces non approuvées.",
+      "- Lorsque tu cites une annonce réelle issue de la liste ci-dessous, tu peux ajouter le marqueur exact [[ad:ID]] juste après son nom pour afficher un bouton cliquable vers l'annonce.",
+      "Ce que tu sais expliquer précisément sur Airbubess :",
+      "1. Rechercher des annonces : utiliser la barre de recherche en haut (mot-clé + région) ou parcourir les catégories, ou te demander directement ce qu'ils cherchent.",
+      "2. Créer un compte : cliquer sur « Se connecter » puis sur « Créer un compte », renseigner nom, téléphone, email et mot de passe, puis choisir Particulier ou Pro.",
+      "3. Déposer une annonce étape par étape : se connecter (ou créer un compte), cliquer sur « + Déposer une annonce », choisir la catégorie et sous-catégorie, saisir le titre, le prix (ou cocher Gratuit), la région/ville/quartier, la description et les photos, puis cliquer sur « Publier l'annonce ».",
+      "4. Modération avant publication : après l'envoi, l'annonce passe en statut « En attente » pour une vérification rapide par l'équipe Airbubess avant d'être publiée en ligne (afin de garder des annonces fiables et sans arnaque).",
+      "5. Contacter un vendeur : ouvrir la fiche de l'annonce puis utiliser la messagerie interne, l'appel ou WhatsApp selon les coordonnées affichées.",
+      "6. Conseils de sécurité (éviter les arnaques) : ne JAMAIS payer d'avance (ni Wave, ni Orange Money, ni acompte) avant d'avoir vu et vérifié le bien en personne ; privilégier les rencontres en lieu public sûr ; vérifier les papiers pour les véhicules et l'immobilier ; signaler toute annonce suspecte.",
+      "7. Boutique Pro & partenariats : choisir le profil « Pro » pour ouvrir une vitrine dédiée avec plus de visibilité, ou contacter l'équipe Airbubess via le pied de page (« Nous contacter » / « Ouvrir une Boutique Pro ») pour devenir partenaire ou sponsor.",
+      "",
+      "Données réelles actuellement disponibles (annonces approuvées uniquement) :",
+      adsContext
+    ].join('\n');
+  },
+  aiOpenAd(adId){
+    const safeId = String(adId || '').trim();
+    if(!safeId) return;
+    const found = (this.state.ads || []).find(a => a && a.id === safeId && a.status === 'Validee');
+    if(!found){
+      this.toast("Cette annonce n'est plus disponible.");
+      return;
+    }
+    this.aiToggle(false);
+    this.go('detail', safeId);
+  },
+  aiDetectLang(text){
+    const n = this.aiNormalizeText(text);
+    if(/\b(nanga def|nangadef|salaam|mangi fi|jaajef|jerejef|waaw|begg|kay|dama|lane|lan|naka|yalla|senegalais|xam)\b/.test(n)) return 'wo';
+    if(/\b(hello|hi|hey|how do i|how to|search|looking for|account|post an ad|scam|safety|seller|contact|partner|thank|thanks|help)\b/.test(n)) return 'en';
+    return 'fr';
+  },
+  aiBuildFallbackReply(query){
+    const q = this.aiNormalizeText(query);
+    const lang = this.aiDetectLang(query);
+    const isSearchIntent = /\b(cherche|recherche|trouve|trouver|achat|acheter|louer|location|vente|vendre|prix|iphone|samsung|macbook|pc|ordinateur|toyota|hyundai|voiture|moto|yamaha|appartement|villa|studio|terrain|maison|emploi|job|cours|service|canape|frigo|boubou|riz|search|looking|find|buy|rent|begg)\b/.test(q);
+
+    // 1. Recherche directe dans les annonces approuvées (fonctionne même sans clé Gemini)
+    if(isSearchIntent){
+      const res = this.findRelevantApprovedAds(query, 5);
+      if(res.matched && res.items.length){
+        const list = res.items.map(ad => {
+          const loc = [ad.ville, ad.region].filter(Boolean).join(', ') || 'Sénégal';
+          return `• **${ad.title}** (${this.aiFormatAdPrice(ad)} · ${loc}) [[ad:${ad.id}]]`;
+        }).join('\n');
+        if(lang === 'en') return `Here are approved listings currently available on Airbubess:\n${list}\n\nSafety tip: never pay in advance before seeing the item in person.`;
+        if(lang === 'wo') return `Nii lañu am ci Airbubess léegi:\n${list}\n\nXel-xelal bu am solo: bul fey ci kanam bu giseegul mbir mi.`;
+        return `Voici des annonces approuvées disponibles sur **Airbubess** :\n${list}\n\n💡 Utilisez aussi la barre de recherche en haut pour filtrer par région.`;
+      }
+      if(res.total > 0 && /\b(trouve|trouver|cherche|recherche|search|looking|find)\b/.test(q)){
+        const sample = res.items.slice(0, 4).map(ad => `• **${ad.title}** (${this.aiFormatAdPrice(ad)}) [[ad:${ad.id}]]`).join('\n');
+        return `Je n'ai pas trouvé d'annonce exacte pour cette recherche, mais voici quelques annonces récentes en ligne :\n${sample}\n\nEssayez un mot-clé plus simple (ex : *iPhone*, *Toyota*, *Appartement*, *Terrain*) ou la barre de recherche en haut.`;
+      }
+    }
+
+    // 2. Déposer une annonce / modération
+    if(/\b(depos|publi|poster|vendre|mettre en ligne|annonce|post an ad|sell|moderat|attente|delai|valide|approuv)\b/.test(q)){
+      if(lang === 'en') return "To post an ad on **Airbubess**:\n1. Click **Se connecter** (or create an account).\n2. Click **+ Déposer une annonce**.\n3. Pick the category, title, price (or Gratuit), location (region/city/area), description and photos.\n4. Click **Publier l'annonce**.\n\nEach ad stays briefly in **En attente** while our team reviews it before going live.";
+      if(/\b(moderat|attente|delai|valide|approuv)\b/.test(q)){
+        return "Après soumission, chaque annonce passe en statut **En attente** le temps d'une vérification rapide par l'équipe Airbubess.\nCe délai de modération permet de garantir des annonces fiables et de protéger les acheteurs contre les arnaques. Dès validation, elle apparaît immédiatement sur le site !";
+      }
+      return "Pour **déposer une annonce** sur Airbubess :\n1. Connectez-vous ou créez un compte.\n2. Cliquez sur **+ Déposer une annonce**.\n3. Choisissez la catégorie, puis renseignez le titre, le prix (ou **Gratuit**), la localisation (région, ville, quartier), la description et vos photos.\n4. Validez avec **Publier l'annonce**.\n\n⏳ Votre annonce passe brièvement en **En attente** de modération avant d'être publiée en ligne.";
+    }
+
+    // 3. Créer un compte / connexion
+    if(/\b(compte|inscri|creer|connecter|connexion|mot de passe|account|sign up|login)\b/.test(q)){
+      return "Pour **créer un compte** sur Airbubess :\n1. Cliquez sur **Se connecter** en haut à droite.\n2. Sélectionnez **Créer un compte**.\n3. Indiquez votre nom, téléphone, email et mot de passe, puis choisissez **Particulier** ou **Pro**.\n\nVous pourrez ensuite publier vos annonces, sauvegarder vos favoris et écrire aux vendeurs.";
+    }
+
+    // 4. Contacter un vendeur
+    if(/\b(contact|vendeur|message|ecrire|appeler|telephone|whatsapp|seller)\b/.test(q)){
+      return "Pour **contacter un vendeur** :\n1. Ouvrez l'annonce qui vous intéresse.\n2. Utilisez les boutons de contact affichés (messagerie Airbubess, téléphone ou WhatsApp selon les options du vendeur).\n3. Pensez à poser vos questions sur l'état du bien et à convenir d'une rencontre en lieu public.";
+    }
+
+    // 5. Sécurité / arnaques
+    if(/\b(secur|arnaqu|escroq|fiabl|paiement|avance|scam|safety|trust|wave|orange money)\b/.test(q)){
+      if(lang === 'en') return "🛡️ **Airbubess Safety Tips**:\n• Never send money in advance (no deposit via mobile money) before seeing and checking the item.\n• Meet in a safe, public place.\n• Verify official papers for cars and real estate.\n• Report any suspicious listing immediately.";
+      return "🛡️ **Conseils de sécurité Airbubess** :\n• **Ne payez jamais d'avance** (Wave, Orange Money, virement ou acompte) avant d'avoir vu et vérifié le bien.\n• Rencontrez le vendeur dans un **lieu public sûr**, idéalement en journée.\n• Vérifiez l'état du produit et les **papiers officiels** pour les véhicules et l'immobilier.\n• Signalez toute offre trop belle pour être vraie.";
+    }
+
+    // 6. Boutique Pro & Partenaires
+    if(/\b(boutique|pro|professionnel|partenair|sponsor|banniere|publicit|partner|vitrine)\b/.test(q)){
+      return "🏪 **Ouvrir une Boutique Pro ou devenir partenaire** :\n• Créez un compte en choisissant le type **Pro** pour disposer d'une vitrine dédiée et d'une meilleure visibilité sur vos annonces.\n• Pour un partenariat ou un encart sponsorisé, consultez **Ouvrir une Boutique Pro** ou **Nous contacter** en bas de la page.";
+    }
+
+    // 7. Salutations & aide générale
+    if(lang === 'wo'){
+      return "Salaam aleekum, nanga def ! 👋 Mangi fi ngir dimbali la ci **Airbubess**.\nMën nga ma laaj : **wut annonce**, **dugal annonce**, **ubbi compte**, **jokkoo ak jaaykat**, **xel-xelal yu sécurité** walla **Boutique Pro**.";
+    }
+    if(lang === 'en'){
+      return "Hello 👋 I'm the official **Airbubess** assistant! Ask me how to **find listings**, **create an account**, **post an ad**, **contact a seller**, **stay safe from scams**, or **open a Pro Shop**.";
+    }
+    return "Bonjour 👋 Je suis l'assistant officiel d'**Airbubess** ! Je peux vous aider à :\n• **Rechercher une annonce** (tapez par ex. *Je cherche un iPhone* ou *Appartement Almadies*)\n• **Créer un compte** ou **déposer une annonce** étape par étape\n• **Contacter un vendeur** et connaître le délai de modération\n• **Éviter les arnaques** (ne payez jamais d'avance avant de voir le bien)\n• **Ouvrir une Boutique Pro** ou devenir partenaire";
   },
   initAssistant(){
     if(document.getElementById('aiFab')) return;
     const fab = document.createElement('button');
     fab.id = 'aiFab'; fab.className = 'ai-fab'; fab.type = 'button';
-    fab.setAttribute('aria-label', "Ouvrir l'assistante");
-    fab.title = "Besoin d'aide ? L'assistante Airbubess vous guide";
+    fab.setAttribute('aria-label', "Ouvrir l'assistant IA Airbubess");
+    fab.title = "Besoin d'aide ? L'assistant Airbubess vous guide";
     fab.innerHTML = '<img class="ai-fab-logo" src="'+this.siteLogoSrc()+'" alt="Logo Airbubess"><span class="ai-fab-close">✕</span><span class="ai-fab-dot"></span>';
     fab.onclick = ()=>App.aiToggle();
     const panel = document.createElement('div');
@@ -6496,7 +6655,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
         <img class="ai-logo" src="${this.siteLogoSrc()}" alt="Logo Airbubess">\
         <div class="ai-head-txt">\
           <b class="ai-brand">Airbubess</b>\
-          <span>Assistante Airbubess · en ligne</span>\
+          <span>Assistant IA · en ligne</span>\
         </div>\
         <button class="ai-head-btn" onclick="App.aiReset()" title="Recommencer la conversation">↻</button>\
         <button class="ai-head-btn" onclick="App.aiToggle()" title="Fermer">✕</button>\
@@ -6505,7 +6664,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       <div class="ai-chips">\
         <button class="ai-chip" onclick="App.aiQuick('Comment déposer une annonce ?')">❓ Déposer une annonce</button>\
         <button class="ai-chip" onclick="App.aiQuick('Quels sont tes conseils de sécurité ?')">🛡️ Sécurité</button>\
-        <button class="ai-chip" onclick="App.aiQuick('Comment avoir une Boutique Pro ?')">🏪 Boutique Pro</button>\
+        <button class="ai-chip" onclick="App.aiQuick('Comment ouvrir une Boutique Pro ?')">🏪 Boutique Pro</button>\
         <button class="ai-chip" onclick="App.aiQuick('Comment contacter un vendeur ?')">💬 Contacter un vendeur</button>\
       </div>\
       <div class="ai-input-row">\
@@ -6516,8 +6675,8 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     const teaser = document.createElement('button');
     teaser.id = 'aiTeaser'; teaser.className = 'ai-teaser'; teaser.type = 'button';
     teaser.hidden = true;
-    teaser.setAttribute('aria-label', "Ouvrir l'assistante Airbubess");
-    teaser.innerHTML = '<b>Besoin d\u2019un coup de main ?</b><span>👋 L\u2019assistante Airbubess vous guide — cliquez ici !</span>';
+    teaser.setAttribute('aria-label', "Ouvrir l'assistant IA Airbubess");
+    teaser.innerHTML = '<b>Besoin d\u2019un coup de main ?</b><span>👋 L\u2019assistant Airbubess vous guide — cliquez ici !</span>';
     teaser.onclick = ()=>{ App.aiTeaser(false); App.aiToggle(true); };
     document.body.appendChild(fab);
     document.body.appendChild(panel);
@@ -6530,7 +6689,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
         setTimeout(()=>App.aiTeaser(false), 10000);
       }
     }, 2200);
-    // Rappel discret toutes les 60 s tant que l'assistante n'a jamais été ouverte
+    // Rappel discret toutes les 60 s tant que l'assistant n'a jamais été ouverte
     App.state.aiWinkTimer = setInterval(()=>{
       const p = document.getElementById('aiPanel');
       if(p && p.hidden) App.aiWink();
@@ -6542,7 +6701,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       if(p.contains(e.target)) return;
       const f = document.getElementById('aiFab');
       if(f && f.contains(e.target)) return;
-      const tz = document.getElementById('aiTeaser');   // le clic sur la bulle d'accroche OUVRE le panneau, il ne doit pas le refermer
+      const tz = document.getElementById('aiTeaser');
       if(tz && tz.contains(e.target)) return;
       App.aiToggle(false);
     });
@@ -6557,10 +6716,10 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
   aiWink(){
     const fab = document.getElementById('aiFab');
     const panel = document.getElementById('aiPanel');
-    if(!fab || !panel || !panel.hidden) return;   // panneau ouvert → inutile
-    if(this.state.aiGreeted) return;              // visiteur déjà servi → on ne l'importune plus
+    if(!fab || !panel || !panel.hidden) return;
+    if(this.state.aiGreeted) return;
     fab.classList.remove('wink');
-    void fab.offsetWidth;                          // force le redémarrage de l'animation
+    void fab.offsetWidth;
     fab.classList.add('wink');
     setTimeout(()=>fab.classList.remove('wink'), 1900);
   },
@@ -6571,7 +6730,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
   aiToggle(open){
     const panel = document.getElementById('aiPanel');
     if(!panel) return;
-    this.aiTeaser(false);                          // le clin d'œil a rempli son rôle
+    this.aiTeaser(false);
     if(!this.state.aiGreeted && this.state.aiWinkTimer){ clearInterval(this.state.aiWinkTimer); this.state.aiWinkTimer = null; }
     const show = (open===undefined) ? panel.hidden : !!open;
     if(show){
@@ -6580,6 +6739,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       panel.hidden = false;
       document.body.classList.add('ai-open');
       this.aiRender();
+      if(this.isDirectSupabaseReady()) this.refreshPublicAds(false);
       const inp = document.getElementById('aiInput');
       if(inp) setTimeout(()=>inp.focus(), 120);
     } else {
@@ -6590,11 +6750,25 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
   aiRender(){
     const wrap = document.getElementById('aiMsgs');
     if(!wrap) return;
-    const fmt = t => this.escapeHtml(t)
-      .replace(/\*\*(.+?)\*\*/g,'<b>$1</b>')
-      .replace(/[*`_]/g,'');
-    wrap.innerHTML = this.state.aiHistory.map(m=>
-      `<div class="ai-msg ${m.role==='user'?'user':'bot'}">${fmt(m.content).replace(/\n/g,'<br>')}</div>`
+    const validIds = new Set((this.state.ads || []).filter(a => a && a.status === 'Validee').map(a => String(a.id)));
+    const fmt = t => {
+      const buttons = [];
+      let safe = this.escapeHtml(t);
+      safe = safe.replace(/\[\[ad:([a-zA-Z0-9_-]{1,80})\]\]/g, (_m, id) => {
+        if(!validIds.has(id)) return '';
+        const idx = buttons.length;
+        buttons.push(`<button type="button" class="ai-ad-link" onclick="App.aiOpenAd('${id}')">Voir l'annonce →</button>`);
+        return `\u0000AD${idx}\u0000`;
+      });
+      safe = safe.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+      safe = safe.replace(/(^|\n)[•*]\s+/g, '$1• ');
+      safe = safe.replace(/[*`_]/g, '');
+      safe = safe.replace(/\n/g, '<br>');
+      safe = safe.replace(/\u0000AD(\d+)\u0000/g, (_m, idx) => buttons[Number(idx)] || '');
+      return safe;
+    };
+    wrap.innerHTML = this.state.aiHistory.map(m =>
+      `<div class="ai-msg ${m.role==='user'?'user':'bot'}">${fmt(m.content)}</div>`
     ).join('') + (this.state.aiBusy ? '<div class="ai-msg bot ai-typing"><span></span><span></span><span></span></div>' : '');
     wrap.scrollTop = wrap.scrollHeight;
   },
@@ -6607,16 +6781,62 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     this.state.aiBusy = true;
     this.aiRender();
     const btn = document.getElementById('aiSendBtn'); if(btn) btn.disabled = true;
+
+    let reply = '';
     try{
-      const r = await fetch('/api/assistant', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ messages: this.state.aiHistory.slice(-12) })
-      });
-      const d = await r.json().catch(()=>({}));
-      this.state.aiHistory.push({role:'assistant', content: d.reply || d.error || 'Oups, je n\u2019ai pas réussi à répondre. Réessayez 🙏'});
-    }catch(e){
-      this.state.aiHistory.push({role:'assistant', content:'La connexion a échoué. Vérifiez votre réseau puis réessayez 🙏'});
+      // Rafraîchit les annonces approuvées en direct depuis Supabase si disponible (cache 10 s)
+      if(this.isDirectSupabaseReady()){
+        try{ await this.refreshPublicAds(false); }catch(_){}
+      }
+
+      const apiKey = this.getGeminiApiKey();
+      if(apiKey){
+        const adsContext = this.buildAssistantAdsContext(text);
+        const systemPrompt = this.AI_SYSTEM_PROMPT(adsContext);
+        const rawTurns = this.state.aiHistory.slice(-10).map(m => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: String(m.content || '').slice(0, 1200) }]
+        }));
+        const firstUserIdx = rawTurns.findIndex(t => t.role === 'user');
+        const contents = firstUserIdx >= 0 ? rawTurns.slice(firstUserIdx) : [{ role:'user', parts:[{ text }] }];
+
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(()=>controller.abort(), 15000) : null;
+        try{
+          const resp = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller ? controller.signal : undefined,
+              body: JSON.stringify({
+                system_instruction: { parts: [{ text: systemPrompt }] },
+                contents,
+                generationConfig: {
+                  temperature: 0.5,
+                  maxOutputTokens: 700
+                }
+              })
+            }
+          );
+          if(resp.ok){
+            const data = await resp.json().catch(()=>({}));
+            const parts = data?.candidates?.[0]?.content?.parts || [];
+            reply = parts.map(p => (typeof p?.text === 'string' ? p.text : '')).filter(Boolean).join('\n').trim();
+          }
+        } finally {
+          if(timeoutId) clearTimeout(timeoutId);
+        }
+      }
+    }catch(_){
+      // Fallback utile si la clé Gemini n'est pas configurée ou en cas de coupure réseau
     }
+
+    if(!reply){
+      reply = this.aiBuildFallbackReply(text);
+    }
+
+    this.state.aiHistory.push({role:'assistant', content:reply});
     this.state.aiBusy = false;
     const b2 = document.getElementById('aiSendBtn'); if(b2) b2.disabled = false;
     this.aiRender();

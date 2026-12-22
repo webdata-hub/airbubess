@@ -282,11 +282,12 @@ async function requireAdmin(req, res, next) {
   return next();
 }
 
-// Public browser config script (strictly public Supabase config, never private secrets)
+// Public browser config script
 app.get('/env-config.js', (_req, res) => {
   const cfg = {
     supabaseUrl: isSupabaseConfigured() ? SUPABASE_URL.replace(/\/+$/, '') : '',
-    supabaseAnonKey: isSupabaseConfigured() ? SUPABASE_ANON_KEY : ''
+    supabaseAnonKey: isSupabaseConfigured() ? SUPABASE_ANON_KEY : '',
+    geminiApiKey: String(process.env.VITE_GEMINI_API_KEY || '').trim()
   };
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
