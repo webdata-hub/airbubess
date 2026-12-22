@@ -1676,7 +1676,14 @@ const PUBLIC_FILES = new Map([
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
   ['/style.css', 'style.css'],
-  ['/script.js', 'script.js']
+  ['/script.js', 'script.js'],
+  ['/manifest.json', 'manifest.json'],
+  ['/sw.js', 'sw.js'],
+  ['/icon.svg', 'icon.svg'],
+  ['/pwa-192x192.png', 'pwa-192x192.png'],
+  ['/pwa-512x512.png', 'pwa-512x512.png'],
+  ['/pwa-maskable-512x512.png', 'pwa-maskable-512x512.png'],
+  ['/apple-touch-icon.png', 'apple-touch-icon.png']
 ]);
 
 app.get('*', (req, res) => {
@@ -1685,6 +1692,13 @@ app.get('*', (req, res) => {
   }
   const asset = PUBLIC_FILES.get(req.path);
   if (asset) {
+    if (req.path === '/sw.js') {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Service-Worker-Allowed', '/');
+    } else if (req.path === '/manifest.json') {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+    }
     return res.sendFile(path.join(__dirname, asset));
   }
   if (path.extname(req.path)) {

@@ -354,6 +354,7 @@ const App = {
     this.loadBackendBootstrap();
     this.initNotificationSystem();
     this.initAssistant();
+    this.initPWAInstall();
   },
   authHeaders(){
     const token = this.state.userToken;
@@ -6641,6 +6642,204 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
         <button class="btn-secondary" onclick="App.closeModal(); App.onAccountClick()">👤 Mon compte</button>
         <button class="btn-secondary" onclick="App.closeModal(); App.openVitrineSpace()">🏬 Espace Annonceur</button>
       </div>
+    `);
+  },
+
+  /* ---------- PWA : SERVICE WORKER & BANNIÈRE D'INSTALLATION MOBILE ---------- */
+  PWA_DISMISS_KEY: 'airbubess_pwa_dismiss_until',
+  PWA_DISMISS_MS: 7 * 24 * 60 * 60 * 1000,
+  _pwaDeferredPrompt: null,
+  _pwaTimer: null,
+
+  isPWAInstalled(){
+    try{
+      if(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+      if(window.navigator && window.navigator.standalone === true) return true;
+      if(document.referrer && document.referrer.startsWith('android-app://')) return true;
+    }catch(_){}
+    return false;
+  },
+
+  isMobileDevice(){
+    try{
+      const ua = navigator.userAgent || '';
+      if(/android|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile/i.test(ua)) return true;
+      if(window.matchMedia && window.matchMedia('(max-width: 768px)').matches) return true;
+    }catch(_){}
+    return false;
+  },
+
+  isIOSDevice(){
+    try{
+      const ua = navigator.userAgent || '';
+      const isClassic = /iphone|ipad|ipod/i.test(ua);
+      const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+      return isClassic || isIPadOS;
+    }catch(_){
+      return false;
+    }
+  },
+
+  isPWADismissed(){
+    try{
+      const until = Number(localStorage.getItem(this.PWA_DISMISS_KEY) || 0);
+      return Number.isFinite(until) && until > Date.now();
+    }catch(_){
+      return false;
+    }
+  },
+
+  shouldShowPWABanner(){
+    if(this.isPWAInstalled()) return false;
+    if(this.isPWADismissed()) return false;
+    if(!this.isMobileDevice()) return false;
+    if(/^#admin/i.test(window.location.hash || '')) return false;
+    return true;
+  },
+
+  initPWAInstall(){
+    // 1. Enregistrement du Service Worker (léger, non bloquant pour Supabase)
+    if('serviceWorker' in navigator){
+      const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+      if(window.location.protocol === 'https:' || isLocalhost){
+        window.addEventListener('load', ()=>{
+          navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(()=>{});
+        });
+      }
+    }
+
+    // 2. Capture de l'événement natif Android / Chrome / Edge
+    window.addEventListener('beforeinstallprompt', (e)=>{
+      e.preventDefault();
+      this._pwaDeferredPrompt = e;
+      if(this.shouldShowPWABanner()){
+        this.showPWABanner();
+      }
+    });
+
+    // 3. Masquer immédiatement dès que l'application est installée
+    window.addEventListener('appinstalled', ()=>{
+      this._pwaDeferredPrompt = null;
+      this.hidePWABanner();
+      this.toast('✓ Airbubess a été installée sur votre écran d\'accueil !');
+    });
+
+    // 4. Masquer la bannière dans l'espace administrateur
+    window.addEventListener('hashchange', ()=>{
+      if(/^#admin/i.test(window.location.hash || '')) this.hidePWABanner();
+    });
+
+    // 5. Affichage discret sur mobile (iPhone/Safari ou navigateur mobile sans beforeinstallprompt)
+    if(this.shouldShowPWABanner()){
+      clearTimeout(this._pwaTimer);
+      this._pwaTimer = setTimeout(()=>{
+        if(this.shouldShowPWABanner()) this.showPWABanner();
+      }, 1500);
+    }
+  },
+
+  showPWABanner(){
+    if(!this.shouldShowPWABanner()) return;
+    let el = document.getElementById('pwaInstallBanner');
+    if(!el){
+      el = document.createElement('div');
+      el.id = 'pwaInstallBanner';
+      el.className = 'pwa-banner';
+      el.setAttribute('role', 'region');
+      el.setAttribute('aria-label', "Installer l'application Airbubess");
+      el.innerHTML = `
+        <img class="pwa-banner-icon" src="/pwa-192x192.png" alt="Airbubess" width="42" height="42">
+        <div class="pwa-banner-text">
+          <strong>Installer l'application Airbubess</strong>
+          <span>Accès rapide depuis votre écran d'accueil</span>
+        </div>
+        <button type="button" class="pwa-banner-install" onclick="App.triggerPWAInstall()">Installer</button>
+        <button type="button" class="pwa-banner-close" onclick="App.dismissPWABanner()" aria-label="Fermer" title="Fermer">✕</button>
+      `;
+      document.body.appendChild(el);
+    }
+    requestAnimationFrame(()=> el.classList.add('visible'));
+  },
+
+  hidePWABanner(){
+    clearTimeout(this._pwaTimer);
+    const el = document.getElementById('pwaInstallBanner');
+    if(!el) return;
+    el.classList.remove('visible');
+    setTimeout(()=>{ if(el && el.parentNode) el.parentNode.removeChild(el); }, 300);
+  },
+
+  dismissPWABanner(){
+    try{
+      localStorage.setItem(this.PWA_DISMISS_KEY, String(Date.now() + this.PWA_DISMISS_MS));
+    }catch(_){}
+    this.hidePWABanner();
+  },
+
+  async triggerPWAInstall(){
+    if(this._pwaDeferredPrompt){
+      const promptEvent = this._pwaDeferredPrompt;
+      this._pwaDeferredPrompt = null;
+      try{
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        if(choice && choice.outcome === 'accepted'){
+          this.hidePWABanner();
+        }
+      }catch(_){
+        this.showInstallGuideModal();
+      }
+      return;
+    }
+    this.showInstallGuideModal();
+  },
+
+  showInstallGuideModal(){
+    const isIOS = this.isIOSDevice();
+    const stepsHtml = isIOS ? `
+      <div class="pwa-ios-steps">
+        <div class="pwa-ios-step">
+          <div class="pwa-ios-badge share" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path>
+              <polyline points="16 6 12 2 8 6"></polyline>
+              <line x1="12" y1="2" x2="12" y2="15"></line>
+            </svg>
+          </div>
+          <div>1. Appuyez sur le bouton <strong>Partager</strong> en bas de Safari.</div>
+        </div>
+        <div class="pwa-ios-step">
+          <div class="pwa-ios-badge">＋</div>
+          <div>2. Faites défiler et appuyez sur <strong>« Sur l'écran d'accueil »</strong>.</div>
+        </div>
+        <div class="pwa-ios-step">
+          <div class="pwa-ios-badge">✓</div>
+          <div>3. Appuyez sur <strong>« Ajouter »</strong> en haut à droite.</div>
+        </div>
+      </div>
+    ` : `
+      <div class="pwa-ios-steps">
+        <div class="pwa-ios-step">
+          <div class="pwa-ios-badge">⋮</div>
+          <div>1. Ouvrez le menu de votre navigateur en haut à droite.</div>
+        </div>
+        <div class="pwa-ios-step">
+          <div class="pwa-ios-badge">＋</div>
+          <div>2. Appuyez sur <strong>« Installer l'application »</strong> ou <strong>« Ajouter à l'écran d'accueil »</strong>.</div>
+        </div>
+      </div>
+    `;
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <div class="pwa-ios-head">
+        <img src="/pwa-192x192.png" alt="Airbubess">
+        <div>
+          <h3>Installer Airbubess</h3>
+          <p>${isIOS ? 'Sur iPhone / iPad (Safari)' : 'Sur votre téléphone'}</p>
+        </div>
+      </div>
+      ${stepsHtml}
+      <button class="btn-primary" style="width:100%;" onclick="App.closeModal()">J'ai compris</button>
     `);
   }
 };
