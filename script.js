@@ -3632,11 +3632,20 @@ const App = {
       Refusee: adsList.filter(a=>a.status==='Refusee').length
     };
     const ads = [...adsList].sort((a,b)=>b.createdAt-a.createdAt).filter(a=> filter==='all' ? true : a.status===filter);
+    const admErr = this.state.adminAdsError;
+    const admErrHtml = admErr ? `
+      <div id="adminAdsError" role="alert" style="background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.45;word-break:break-word;">
+        <div style="font-weight:800;margin-bottom:4px;">${this.escapeHtml(admErr.title || '⛔ Échec de la mise à jour Supabase')}</div>
+        ${admErr.detail ? `<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#FEE2E2;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;color:#7F1D1D;">${this.escapeHtml(admErr.detail)}</div>` : ''}
+        ${admErr.tip ? `<div style="font-size:12.5px;color:#7F1D1D;margin-top:4px;">${this.escapeHtml(admErr.tip)}</div>` : ''}
+      </div>
+    ` : `<div id="adminAdsError" role="alert" style="display:none;background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.45;word-break:break-word;"></div>`;
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
         <h3 style="margin:0;">Gestion des annonces (${counts.all})</h3>
         ${this.isDirectSupabaseReady() ? `<button class="btn-secondary" id="btnRefreshAdminAds" onclick="App.refreshAdminAds(true)" style="padding:7px 12px;font-size:12.5px;">🔄 Actualiser depuis Supabase</button>` : ''}
       </div>
+      ${admErrHtml}
       <div class="adm-filter-row">
         <button class="adm-filter ${filter==='all'?'active':''}" onclick="App.setAdFilter('all')">Toutes (${counts.all})</button>
         <button class="adm-filter ${filter==='En_attente'?'active':''}" onclick="App.setAdFilter('En_attente')">⏳ En attente (${counts.En_attente})</button>
@@ -3658,8 +3667,8 @@ const App = {
               <td>${(ad.badges||[]).map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
               <td><div class="mod-actions">
                 <button onclick="App.go('ad','${ad.id}')">Voir</button>
-                ${ad.status!=='Validee'?`<button class="approve" onclick="App.moderateAd('${ad.id}','Validee')">Approuver</button>`:''}
-                ${ad.status!=='Refusee'?`<button class="reject" onclick="App.promptRefuse('${ad.id}')">Refuser</button>`:''}
+                ${ad.status!=='Validee'?`<button class="approve" onclick="App.moderateAd('${ad.id}','Validee',null,this)">Approuver</button>`:''}
+                ${ad.status!=='Refusee'?`<button class="reject" onclick="App.promptRefuse('${ad.id}',this)">Refuser</button>`:''}
                 <button class="badge-btn" onclick="App.toggleAdBadge('${ad.id}','premium')">Premium</button>
                 <button class="badge-btn" onclick="App.toggleAdBadge('${ad.id}','urgent')">Urgent</button>
                 <button class="reject" onclick="App.adminDeleteAd('${ad.id}')">Supprimer</button>
@@ -3671,8 +3680,29 @@ const App = {
     `;
   },
   setAdFilter(f){
+    this.clearAdminAdsError();
     this.state.adminAdFilter = f;
     this.renderAdmin('annonces');
+  },
+  setAdminAdsError(title, detail, tip){
+    this.state.adminAdsError = { title: title || '⛔ Échec de la mise à jour Supabase', detail: detail || '', tip: tip || '' };
+    const box = document.getElementById('adminAdsError');
+    if(!box) return;
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:800;margin-bottom:4px;">${this.escapeHtml(this.state.adminAdsError.title)}</div>
+      ${this.state.adminAdsError.detail ? `<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#FEE2E2;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;color:#7F1D1D;">${this.escapeHtml(this.state.adminAdsError.detail)}</div>` : ''}
+      ${this.state.adminAdsError.tip ? `<div style="font-size:12.5px;color:#7F1D1D;margin-top:4px;">${this.escapeHtml(this.state.adminAdsError.tip)}</div>` : ''}
+    `;
+    try{ box.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){}
+  },
+  clearAdminAdsError(){
+    this.state.adminAdsError = null;
+    const box = document.getElementById('adminAdsError');
+    if(box){
+      box.style.display = 'none';
+      box.innerHTML = '';
+    }
   },
   async adminDeleteAd(adId){
     const ad = this.state.ads.find(a=>a.id===adId);
@@ -3832,7 +3862,7 @@ const App = {
     }
     this.toast('Paramètres enregistrés ✅');
   },
-  async moderateAd(adId, status, reason){
+  async moderateAd(adId, status, reason, btnEl){
     const idx = this.state.ads.findIndex(a=>a.id===adId);
     if(idx === -1) return;
     const ad = this.state.ads[idx];
@@ -3842,8 +3872,12 @@ const App = {
       this.renderAdminLogin();
       return;
     }
-    const prevStatus = ad.status;
-    const prevReason = ad.refusalReason;
+    this.clearAdminAdsError();
+    const prevText = btnEl ? btnEl.textContent : '';
+    if(btnEl){ btnEl.disabled = true; btnEl.textContent = '⏳...'; }
+    const restoreBtn = ()=>{
+      if(btnEl){ btnEl.disabled = false; btnEl.textContent = prevText; }
+    };
     const nextReason = status==='Refusee' ? (reason || 'Non conforme aux règles de publication.') : null;
     if(this.isDirectSupabaseReady()){
       try{
@@ -3852,24 +3886,56 @@ const App = {
           p_ad_id: adId,
           p_payload: { status, refusal_reason: nextReason }
         });
-        if(!res.ok || !res.data?.ok){
+        if(!res.ok || !res.data || res.data.ok !== true){
+          restoreBtn();
           if(!this.handleAdminRpcUnauthorized(res)){
-            this.adminRpcErrorToast(res, 'Action impossible dans Supabase');
+            const detail = this.formatSupabaseError(res, "Réponse invalide de la fonction RPC admin_update_ad.");
+            const code = String(res.data?.code || res.data?.error || '');
+            let tip = "Exécutez le script SQL de correction de la contrainte status et de la fonction admin_update_ad dans Supabase SQL Editor.";
+            if(code === 'PGRST202' || res.status === 404){
+              tip = "La fonction RPC admin_update_ad est introuvable dans Supabase. Exécutez le script SQL fourni.";
+            } else if(code === '23514'){
+              tip = "La contrainte CHECK de la colonne status dans la table ads a rejeté la valeur « " + status + " ». Exécutez le script SQL pour la corriger.";
+            } else if(code === 'status_not_updated'){
+              tip = "Un trigger BEFORE UPDATE sur public.ads empêche la modification du statut. Exécutez le script SQL pour mettre à jour protect_ad_moderation et admin_update_ad.";
+            }
+            this.setAdminAdsError("⛔ Échec de la modification du statut dans Supabase", detail, tip);
+            this.toast("⛔ La mise à jour a échoué dans Supabase.");
           }
           return;
         }
-        if(res.data.ad){
-          this.state.ads[idx] = this.sbMapAd(res.data.ad);
-        } else {
-          ad.status = status;
-          if(status==='Refusee') ad.refusalReason = nextReason;
-          else delete ad.refusalReason;
+        // Vérification stricte : Supabase DOIT renvoyer la ligne mise à jour avec le bon statut
+        const updatedRow = res.data.ad;
+        if(!updatedRow || typeof updatedRow !== 'object'){
+          restoreBtn();
+          this.setAdminAdsError(
+            "⛔ Confirmation manquante de Supabase",
+            "admin_update_ad a répondu { ok: true } sans retourner l'annonce mise à jour (champ \"ad\" absent).",
+            "Mettez à jour la fonction admin_update_ad dans Supabase SQL Editor pour qu'elle retourne l'objet \"ad\"."
+          );
+          this.toast("⛔ Confirmation Supabase manquante — statut non modifié.");
+          return;
+        }
+        const mapped = this.sbMapAd(updatedRow);
+        this.state.ads[idx] = mapped;
+        if(mapped.status !== status){
+          restoreBtn();
+          this.setAdminAdsError(
+            "⛔ Le statut n'a pas changé dans Supabase",
+            `Statut demandé : ${status}\nStatut réellement renvoyé par Supabase : ${mapped.status}\nID annonce : ${adId}`,
+            "Un trigger SQL (ex. ancienne version de protect_ad_moderation) ou la fonction admin_update_ad a ignoré la modification. Exécutez le script SQL de correction."
+          );
+          this.toast(`⛔ Statut bloqué à « ${this.statusLabel(mapped.status)} » dans Supabase.`);
+          this.renderAdmin(this.state.adminTab || 'annonces');
+          return;
         }
         this._publicAdsFetchedAt = 0;
+        this._adminOverviewFetchedAt = 0;
       }catch(e){
-        ad.status = prevStatus;
-        if(prevReason !== undefined) ad.refusalReason = prevReason; else delete ad.refusalReason;
-        this.toast('Erreur réseau Supabase — réessayez.');
+        restoreBtn();
+        const errMsg = (e && e.message) ? e.message : String(e || 'Erreur réseau');
+        this.setAdminAdsError("⛔ Erreur réseau Supabase", errMsg, "Vérifiez votre connexion internet et réessayez.");
+        this.toast('⚠️ Erreur réseau Supabase — réessayez.');
         return;
       }
     } else {
@@ -3883,10 +3949,10 @@ const App = {
     this.toast(msg);
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
-  promptRefuse(adId){
+  promptRefuse(adId, btnEl){
     const reason = prompt("Motif du refus (visible par le vendeur) :", "Photos insuffisantes ou informations incomplètes.");
     if(reason===null) return;
-    this.moderateAd(adId, 'Refusee', reason);
+    this.moderateAd(adId, 'Refusee', reason, btnEl);
   },
   async toggleAdBadge(adId, badge){
     const ad = this.state.ads.find(a=>a.id===adId);

@@ -42,6 +42,30 @@ alter table if exists public.ads add column if not exists attrs jsonb not null d
 alter table if exists public.ads add column if not exists photos jsonb not null default '[]'::jsonb;
 alter table if exists public.ads add column if not exists updated_at timestamptz not null default now();
 
+-- Répare proprement la contrainte CHECK sur public.ads.status
+do $$
+declare
+  v_con record;
+begin
+  for v_con in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.ads'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.ads drop constraint if exists %I', v_con.conname);
+  end loop;
+end $$;
+
+update public.ads set status = 'En_attente'
+where status is null or status not in ('En_attente', 'Validee', 'Refusee');
+
+alter table public.ads alter column status set default 'En_attente';
+alter table public.ads alter column status set not null;
+alter table public.ads add constraint ads_status_check
+  check (status in ('En_attente', 'Validee', 'Refusee'));
+
 create table if not exists public.reports (
   id text primary key default ('rep_' || replace(gen_random_uuid()::text, '-', '')),
   ad_id text references public.ads(id) on delete cascade,
@@ -503,15 +527,26 @@ set search_path = public, extensions
 as $$
 declare
   v_row public.ads%rowtype;
+  v_req_status text;
 begin
   perform public.require_admin_session(p_token);
   perform set_config('app.admin_rpc', 'on', true);
 
+  if p_payload is not null and p_payload ? 'status' then
+    v_req_status := trim(coalesce(p_payload->>'status', ''));
+    if v_req_status not in ('En_attente', 'Validee', 'Refusee') then
+      return jsonb_build_object(
+        'ok', false,
+        'error', 'invalid_status',
+        'message', 'Statut invalide : ' || v_req_status
+      );
+    end if;
+  end if;
+
   update public.ads
   set
     status = case
-      when p_payload ? 'status' and (p_payload->>'status') in ('En_attente', 'Validee', 'Refusee')
-        then p_payload->>'status'
+      when v_req_status is not null then v_req_status
       else status
     end,
     refusal_reason = case
@@ -529,7 +564,20 @@ begin
   returning * into v_row;
 
   if not found then
-    return jsonb_build_object('ok', false, 'error', 'not_found');
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'not_found',
+      'message', 'Annonce introuvable : ' || coalesce(p_ad_id, '')
+    );
+  end if;
+
+  if v_req_status is not null and v_row.status is distinct from v_req_status then
+    return jsonb_build_object(
+      'ok', false,
+      'error', 'status_not_updated',
+      'message', 'Le statut est resté ' || coalesce(v_row.status, 'NULL') || ' au lieu de ' || v_req_status,
+      'ad', to_jsonb(v_row)
+    );
   end if;
 
   return jsonb_build_object('ok', true, 'ad', to_jsonb(v_row));
