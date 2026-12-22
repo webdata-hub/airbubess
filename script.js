@@ -441,7 +441,7 @@ const App = {
     const text = await res.text();
     let data = null;
     if(text){
-      try{ data = JSON.parse(text); }catch{ data = null; }
+      try{ data = JSON.parse(text); }catch{ data = { message: text }; }
     }
     return { ok: res.ok, status: res.status, data };
   },
@@ -662,13 +662,23 @@ const App = {
     };
   },
   async sbFetchOwnProfile(userId, fallbackMeta, tokenOverride){
+    this._lastProfileError = null;
     const cfg = this.getSupabaseConfig();
-    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey || !userId) return null;
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey || !userId){
+      this._lastProfileError = { status: 0, data: { message: 'Configuration Supabase ou identifiant utilisateur manquant.' } };
+      return null;
+    }
     const token = tokenOverride || this.state.userToken || cfg.supabaseAnonKey;
     const headers = {
       'apikey': cfg.supabaseAnonKey,
       'Authorization': 'Bearer ' + token,
       'Content-Type': 'application/json'
+    };
+    const parseErr = async (resp)=>{
+      const raw = await resp.text().catch(()=>'');
+      let parsed = null;
+      if(raw){ try{ parsed = JSON.parse(raw); }catch{ parsed = { message: raw }; } }
+      return { ok: resp.ok, status: resp.status, data: parsed || { message: resp.statusText || 'Erreur HTTP ' + resp.status } };
     };
     const getRes = await fetch(cfg.supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(userId) + '&select=*', {
       method: 'GET',
@@ -678,6 +688,8 @@ const App = {
     if(getRes.ok){
       const rows = await getRes.json().catch(()=>null);
       if(Array.isArray(rows) && rows[0]) return rows[0];
+    } else {
+      this._lastProfileError = await parseErr(getRes);
     }
     if(fallbackMeta){
       const email = String(fallbackMeta.email || '').trim().toLowerCase();
@@ -692,7 +704,12 @@ const App = {
       });
       if(insRes.ok){
         const created = await insRes.json().catch(()=>null);
-        if(Array.isArray(created) && created[0]) return created[0];
+        if(Array.isArray(created) && created[0]){
+          this._lastProfileError = null;
+          return created[0];
+        }
+      } else {
+        this._lastProfileError = await parseErr(insRes);
       }
       // Dernier essai en lecture au cas où le trigger vient de créer la ligne
       const retryRes = await fetch(cfg.supabaseUrl + '/rest/v1/profiles?id=eq.' + encodeURIComponent(userId) + '&select=*', {
@@ -702,7 +719,12 @@ const App = {
       });
       if(retryRes.ok){
         const retryRows = await retryRes.json().catch(()=>null);
-        if(Array.isArray(retryRows) && retryRows[0]) return retryRows[0];
+        if(Array.isArray(retryRows) && retryRows[0]){
+          this._lastProfileError = null;
+          return retryRows[0];
+        }
+      } else if(!this._lastProfileError){
+        this._lastProfileError = await parseErr(retryRes);
       }
     }
     return null;
@@ -2278,10 +2300,20 @@ const App = {
       `;
     }
 
+    const postErr = this.state.postError;
+    const postErrHtml = postErr ? `
+      <div id="postAdError" role="alert" style="background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:16px 0 8px;font-size:13px;line-height:1.45;word-break:break-word;">
+        <div style="font-weight:800;margin-bottom:4px;">${this.escapeHtml(postErr.title || "⛔ Échec de l'enregistrement dans Supabase")}</div>
+        ${postErr.detail ? `<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#FEE2E2;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;color:#7F1D1D;">${this.escapeHtml(postErr.detail)}</div>` : ''}
+        ${postErr.tip ? `<div style="font-size:12.5px;color:#7F1D1D;margin-top:4px;">${this.escapeHtml(postErr.tip)}</div>` : ''}
+      </div>
+    ` : `<div id="postAdError" role="alert" style="display:none;background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:16px 0 8px;font-size:13px;line-height:1.45;word-break:break-word;"></div>`;
+
     document.getElementById('app').innerHTML = `
       <div class="form-shell">
         <div class="steps-bar">${Array.from({length:totalSteps}).map((_,i)=>`<div class="${i<d.step?'done':''}"></div>`).join('')}</div>
         ${stepHtml}
+        ${postErrHtml}
         <div class="form-actions">
           ${d.step>1 ? `<button class="btn-secondary" onclick="App.postStep(-1)">← Précédent</button>` : `<span></span>`}
           ${d.step<totalSteps ? `<button class="btn-primary" onclick="App.postStep(1)">Suivant →</button>` : `<button class="btn-primary" id="btnPublishAd" ${this.state.adPublishing?'disabled':''} onclick="App.submitAd()">${this.state.adPublishing?'⏳ Publication...':"Publier l'annonce ✅"}</button>`}
@@ -2363,14 +2395,48 @@ const App = {
         d.description = document.getElementById('fldDesc').value.trim();
         d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
         if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
+        if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
       }
       if(d.step===3 && (!d.region || !d.ville || !d.quartier)){ this.toast('Merci de sélectionner région, ville et quartier.'); return; }
       if(d.step===4 && this.state.photoCompressing){ this.toast('⏳ Patientez pendant la compression des photos...'); return; }
       if(d.step===4 && d.photos.length===0){ this.toast('Ajoutez au moins une photo pour continuer.'); return; }
     }
+    this.clearPostAdError();
     d.step = Math.min(5, Math.max(1, d.step+dir));
     this.renderPostForm();
+  },
+  formatSupabaseError(res, fallbackMsg){
+    if(!res) return fallbackMsg || 'Aucune réponse reçue de Supabase.';
+    const d = (res.data && typeof res.data === 'object') ? res.data : {};
+    const parts = [];
+    if(res.status) parts.push('HTTP ' + res.status);
+    if(d.code) parts.push('Code : ' + d.code);
+    const msg = d.message || d.error_description || d.error || (typeof res.data === 'string' ? res.data : '');
+    if(msg) parts.push('Message : ' + msg);
+    if(d.details) parts.push('Détails : ' + d.details);
+    if(d.hint) parts.push('Indice : ' + d.hint);
+    return parts.length ? parts.join('\n') : (fallbackMsg || 'Erreur inconnue.');
+  },
+  setPostAdError(title, detail, tip){
+    this.state.postError = { title: title || "⛔ Échec de l'enregistrement dans Supabase", detail: detail || '', tip: tip || '' };
+    const box = document.getElementById('postAdError');
+    if(!box) return;
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:800;margin-bottom:4px;">${this.escapeHtml(this.state.postError.title)}</div>
+      ${this.state.postError.detail ? `<div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#FEE2E2;border-radius:6px;padding:8px 10px;margin:6px 0;white-space:pre-wrap;color:#7F1D1D;">${this.escapeHtml(this.state.postError.detail)}</div>` : ''}
+      ${this.state.postError.tip ? `<div style="font-size:12.5px;color:#7F1D1D;margin-top:4px;">${this.escapeHtml(this.state.postError.tip)}</div>` : ''}
+    `;
+    try{ box.scrollIntoView({ behavior:'smooth', block:'center' }); }catch(e){}
+  },
+  clearPostAdError(){
+    this.state.postError = null;
+    const box = document.getElementById('postAdError');
+    if(box){
+      box.style.display = 'none';
+      box.innerHTML = '';
+    }
   },
   submitAd(){
     const d = this.state.postDraft;
@@ -2378,6 +2444,7 @@ const App = {
     if(d.sellerType==='pro'){ d.shopName = (document.getElementById('fldShopName')||{}).value || d.shopName; }
     const publish = async ()=>{
       if(this.state.adPublishing) return;
+      this.clearPostAdError();
       const user = this.state.currentUser;
       const setPublishing = (busy, label)=>{
         this.state.adPublishing = busy;
@@ -2389,7 +2456,9 @@ const App = {
       };
       if(this.isDirectSupabaseReady()){
         if(!this.state.userToken || !user || !user.id){
-          this.toast('🔐 Connectez-vous pour enregistrer votre annonce dans Supabase.');
+          const msg = '🔐 Connectez-vous pour enregistrer votre annonce dans Supabase.';
+          this.setPostAdError(msg, 'Aucun jeton de session Supabase actif (userToken vide).', 'Reconnectez-vous via le formulaire de connexion.');
+          this.toast(msg);
           this.openLoginModal(publish);
           return;
         }
@@ -2418,36 +2487,60 @@ const App = {
             safePhotos.push(p);
           }
         }
+        const cleanTitle = String(d.title || '').trim().slice(0, 160);
+        const rawPrice = d.gratuit ? 0 : Number(d.price);
+        const cleanPrice = Number.isFinite(rawPrice) ? Math.max(0, Math.round(rawPrice)) : 0;
+        const cleanAttrs = (d.attrs && typeof d.attrs === 'object' && !Array.isArray(d.attrs)) ? d.attrs : {};
         const payload = {
-          title:d.title, description:d.description, price: d.gratuit?0:Number(d.price), gratuit:d.gratuit,
-          category:d.category, subcategory:d.subcategory, region:d.region, ville:d.ville, quartier:d.quartier,
-          photos: safePhotos, attrs: d.attrs
+          title: cleanTitle,
+          description: String(d.description || '').trim().slice(0, 5000),
+          price: cleanPrice,
+          gratuit: Boolean(d.gratuit),
+          category: String(d.category || '').trim(),
+          subcategory: String(d.subcategory || '').trim(),
+          region: String(d.region || '').trim(),
+          ville: String(d.ville || '').trim(),
+          quartier: String(d.quartier || '').trim(),
+          photos: safePhotos,
+          attrs: cleanAttrs
         };
         if(this.isDirectSupabaseReady()){
+          if(cleanTitle.length < 2){
+            this.setPostAdError('⛔ Titre invalide', 'Le titre doit contenir entre 2 et 160 caractères.', 'Revenez à l’étape 2 pour compléter le titre.');
+            this.toast('Le titre doit contenir au moins 2 caractères.');
+            return;
+          }
           try{
             // Vérifie/crée le profil vendeur avant d'insérer (clé étrangère ads.seller_id -> profiles.id)
             const profileRow = await this.sbFetchOwnProfile(user.id, { email: user.email, name: user.name, phone: user.phone, type: user.type });
             if(!profileRow){
-              this.toast('⛔ Impossible de vérifier votre profil vendeur dans Supabase (vérifiez la table profiles et les politiques RLS).');
+              const detail = this.formatSupabaseError(this._lastProfileError, 'Impossible de lire ou créer la ligne dans public.profiles.');
+              this.setPostAdError(
+                '⛔ Échec sur la table Supabase "profiles" (profil vendeur)',
+                detail,
+                'Exécutez le script SQL complet (ALTER TABLE + politiques RLS pour profiles et ads) dans Supabase SQL Editor, puis réessayez.'
+              );
+              this.toast('⛔ Profil vendeur introuvable dans Supabase.');
               return;
             }
+            // Colonnes strictement alignées avec public.ads
             const adRow = {
               id: this.sbGenId('ad'),
-              title: String(payload.title || '').trim().slice(0, 160),
-              description: String(payload.description || '').trim().slice(0, 5000),
-              price: Math.max(0, Math.round(Number(payload.price || 0))),
-              gratuit: Boolean(payload.gratuit),
+              title: payload.title,
+              description: payload.description,
+              price: payload.price,
+              gratuit: payload.gratuit,
               category: payload.category,
               subcategory: payload.subcategory,
               region: payload.region,
               ville: payload.ville,
               quartier: payload.quartier,
-              photos: safePhotos,
+              photos: payload.photos,
               seller_id: user.id,
               status: 'En_attente',
               badges: user.type === 'pro' ? ['pro'] : [],
               views: 0,
-              attrs: payload.attrs || {}
+              attrs: payload.attrs
             };
             const res = await this.sbRestFetch('/ads', {
               method:'POST',
@@ -2455,34 +2548,65 @@ const App = {
               body: JSON.stringify(adRow)
             });
             if(res.ok && Array.isArray(res.data) && res.data[0]){
+              this.clearPostAdError();
               this.state.ads.unshift(this.sbMapAd(res.data[0]));
               this.state.postDraft = null;
               this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
               this.go('account','annonces');
               return;
             }
-            const msg = String(res.data?.message || res.data?.details || res.data?.hint || '');
-            const code = String(res.data?.code || '');
-            if(res.status === 401 || msg.toLowerCase().includes('jwt expired')){
+            const errObj = (res.data && typeof res.data === 'object') ? res.data : {};
+            const msg = String(errObj.message || errObj.details || errObj.hint || '');
+            const msgLow = msg.toLowerCase();
+            const code = String(errObj.code || '');
+            const exactDetail = this.formatSupabaseError(res, "Réponse vide ou invalide lors de l'insertion dans public.ads.");
+            let tip = "Vérifiez le script SQL Supabase (colonnes de la table ads et politiques RLS) puis réessayez.";
+
+            if(res.status === 401 || msgLow.includes('jwt expired')){
               this.state.userToken = null;
               this.state.currentUser = null;
               const lbl = document.getElementById('accountLabel');
               if(lbl) lbl.textContent = 'Se connecter';
+              tip = 'Votre session utilisateur a expiré. Reconnectez-vous puis republiez l’annonce.';
+              this.setPostAdError('⛔ Session Supabase expirée', exactDetail, tip);
               this.toast('⚠️ Session expirée — reconnectez-vous pour publier votre annonce.');
               this.openLoginModal(publish);
             } else if(res.status === 413){
-              this.toast("⚠️ Photos trop volumineuses pour l'envoi. Réduisez le nombre de photos puis réessayez.");
-            } else if(msg.toLowerCase().includes('row-level security')){
-              this.toast("⛔ Publication refusée (vérifiez que votre compte n'est pas bloqué et que les politiques RLS de la table ads sont actives).");
-            } else if(code === '42P01' || code === 'PGRST205' || (msg.toLowerCase().includes('relation') && msg.toLowerCase().includes('ads'))){
-              this.toast('⛔ La table "ads" est introuvable dans Supabase. Exécutez le script SQL complet dans Supabase.');
+              tip = 'La requête dépasse la taille maximale autorisée. Réduisez le nombre de photos puis réessayez.';
+              this.setPostAdError('⛔ Photos trop volumineuses (HTTP 413)', exactDetail, tip);
+              this.toast('⚠️ Photos trop volumineuses — réduisez le nombre de photos.');
+            } else if(code === '42703' || code === 'PGRST204' || msgLow.includes('column') && msgLow.includes('does not exist') || msgLow.includes('could not find the')){
+              tip = 'Une ou plusieurs colonnes manquent dans la table "ads" de Supabase. Exécutez le script SQL (ALTER TABLE public.ads ADD COLUMN IF NOT EXISTS ...) dans Supabase SQL Editor.';
+              this.setPostAdError('⛔ Colonne manquante dans la table "ads"', exactDetail, tip);
+              this.toast('⛔ Colonne manquante dans la table "ads" de Supabase.');
+            } else if(code === '42501' || msgLow.includes('row-level security') || msgLow.includes('permission denied')){
+              tip = "Insertion bloquée par les politiques RLS ou les droits GRANT sur la table \"ads\". Exécutez le script SQL complet (politiques RLS + GRANT) dans Supabase SQL Editor et vérifiez que votre compte n'est pas bloqué.";
+              this.setPostAdError('⛔ Permission refusée par Supabase (RLS)', exactDetail, tip);
+              this.toast('⛔ Publication refusée par les politiques RLS Supabase.');
+            } else if(code === '42P01' || code === 'PGRST205' || (msgLow.includes('relation') && msgLow.includes('ads'))){
+              tip = 'La table "ads" n’existe pas encore (ou le cache PostgREST n’est pas rechargé). Exécutez le script SQL complet dans Supabase SQL Editor.';
+              this.setPostAdError('⛔ Table "ads" introuvable dans Supabase', exactDetail, tip);
+              this.toast('⛔ La table "ads" est introuvable dans Supabase.');
             } else if(code === '23503'){
-              this.toast('⛔ Profil vendeur introuvable dans Supabase (seller_id). Reconnectez-vous et vérifiez le script SQL.');
+              tip = 'La clé étrangère seller_id ne trouve pas votre profil dans "profiles". Exécutez le script SQL complet et reconnectez-vous.';
+              this.setPostAdError('⛔ Profil vendeur introuvable (clé étrangère seller_id)', exactDetail, tip);
+              this.toast('⛔ Profil vendeur introuvable dans Supabase.');
+            } else if(code === '22P02'){
+              tip = 'Type de colonne incompatible dans la table "ads" (ex. id uuid au lieu de text). Vérifiez le script SQL Supabase.';
+              this.setPostAdError('⛔ Type de données incompatible dans "ads"', exactDetail, tip);
+              this.toast('⛔ Type de données incompatible dans Supabase.');
+            } else if(code === '23514'){
+              tip = 'Une contrainte CHECK de la table "ads" a rejeté la ligne (ex. titre entre 2 et 160 caractères, prix >= 0, statut En_attente).';
+              this.setPostAdError('⛔ Valeur refusée par une contrainte SQL (CHECK)', exactDetail, tip);
+              this.toast('⛔ Valeur refusée par une contrainte Supabase.');
             } else {
+              this.setPostAdError("⛔ Erreur Supabase lors de l'insertion dans \"ads\"", exactDetail, tip);
               this.toast("⛔ Impossible d'enregistrer l'annonce" + (msg ? ' : ' + msg : '.'));
             }
             return;
           }catch(e){
+            const netErr = (e && e.message) ? e.message : String(e || 'Erreur réseau');
+            this.setPostAdError('⛔ Erreur réseau lors de la publication sur Supabase', netErr, 'Vérifiez votre connexion internet ainsi que VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY.');
             this.toast('⚠️ Erreur réseau lors de la publication sur Supabase.');
             return;
           }
@@ -2492,15 +2616,18 @@ const App = {
             const r = await fetch('/api/ads', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify(payload) });
             const res = await r.json();
             if(res && res.ok && res.ad){
+              this.clearPostAdError();
               this.state.ads.unshift(res.ad);
               this.state.postDraft = null;
               this.toast('🎉 Votre annonce a été enregistrée et est en attente de modération.');
               this.go('account','annonces');
               return;
             }
+            this.setPostAdError("⛔ Échec de l'enregistrement de l'annonce", (res && (res.error || res.message)) || ('HTTP ' + r.status), '');
             this.toast("⛔ Impossible d'enregistrer l'annonce.");
             return;
           }catch(e){
+            this.setPostAdError('⛔ Erreur réseau lors de la publication', (e && e.message) || String(e), '');
             this.toast('⚠️ Erreur réseau lors de la publication.');
             return;
           }

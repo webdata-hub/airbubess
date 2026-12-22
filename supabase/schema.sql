@@ -24,6 +24,19 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+-- Migration idempotente si la table profiles existait déjà avec moins de colonnes
+alter table public.profiles add column if not exists name text not null default 'Nouvel utilisateur';
+alter table public.profiles add column if not exists phone text default '';
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists type text not null default 'particulier';
+alter table public.profiles add column if not exists role text not null default 'user';
+alter table public.profiles add column if not exists blocked boolean not null default false;
+alter table public.profiles add column if not exists shop_desc text default '';
+alter table public.profiles add column if not exists vitrine_pack_on boolean not null default true;
+alter table public.profiles add column if not exists vitrine_shares integer not null default 0;
+alter table public.profiles add column if not exists created_at timestamptz not null default now();
+alter table public.profiles add column if not exists updated_at timestamptz not null default now();
+
 -- ----------------------------------------------------------------------------
 -- 2. TABLE : ads (petites annonces)
 -- ----------------------------------------------------------------------------
@@ -48,6 +61,26 @@ create table if not exists public.ads (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Migration idempotente si la table ads existait déjà avec moins de colonnes
+alter table public.ads add column if not exists title text not null default '';
+alter table public.ads add column if not exists description text not null default '';
+alter table public.ads add column if not exists price bigint not null default 0;
+alter table public.ads add column if not exists gratuit boolean not null default false;
+alter table public.ads add column if not exists category text not null default '';
+alter table public.ads add column if not exists subcategory text not null default '';
+alter table public.ads add column if not exists region text not null default '';
+alter table public.ads add column if not exists ville text not null default '';
+alter table public.ads add column if not exists quartier text not null default '';
+alter table public.ads add column if not exists photos jsonb not null default '[]'::jsonb;
+alter table public.ads add column if not exists seller_id uuid references public.profiles(id) on delete cascade;
+alter table public.ads add column if not exists status text not null default 'En_attente';
+alter table public.ads add column if not exists refusal_reason text;
+alter table public.ads add column if not exists badges jsonb not null default '[]'::jsonb;
+alter table public.ads add column if not exists views integer not null default 0;
+alter table public.ads add column if not exists attrs jsonb not null default '{}'::jsonb;
+alter table public.ads add column if not exists created_at timestamptz not null default now();
+alter table public.ads add column if not exists updated_at timestamptz not null default now();
 
 create index if not exists idx_ads_status_created on public.ads (status, created_at desc);
 create index if not exists idx_ads_category on public.ads (category, subcategory);
@@ -367,11 +400,17 @@ alter table public.banners enable row level security;
 alter table public.credit_partners enable row level security;
 alter table public.site_settings enable row level security;
 
+-- DROITS DE BASE (GRANT) pour PostgREST
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.profiles to authenticated;
+grant select on public.ads to anon;
+grant select, insert, update, delete on public.ads to authenticated;
+
 -- PROFILES (données privées protégées : email, role, blocked réservés au propriétaire ou à l'admin)
 drop policy if exists "profiles_select_public" on public.profiles;
 drop policy if exists "profiles_select_self_or_admin" on public.profiles;
 create policy "profiles_select_self_or_admin" on public.profiles
-  for select using (auth.uid() = id or public.is_admin());
+  for select to authenticated using (auth.uid() = id or public.is_admin());
 
 -- Vue publique des vendeurs (sans email ni indicateurs internes)
 drop view if exists public.public_profiles;
@@ -384,25 +423,30 @@ grant select on public.public_profiles to anon, authenticated;
 
 drop policy if exists "profiles_insert_self" on public.profiles;
 create policy "profiles_insert_self" on public.profiles
-  for insert with check (auth.uid() = id and role = 'user' and blocked = false);
+  for insert to authenticated with check (auth.uid() = id and role = 'user' and blocked = false);
 
 drop policy if exists "profiles_update_self_or_admin" on public.profiles;
 create policy "profiles_update_self_or_admin" on public.profiles
-  for update using (auth.uid() = id or public.is_admin())
+  for update to authenticated using (auth.uid() = id or public.is_admin())
   with check (auth.uid() = id or public.is_admin());
 
 drop policy if exists "profiles_delete_admin" on public.profiles;
 create policy "profiles_delete_admin" on public.profiles
-  for delete using (public.is_admin());
+  for delete to authenticated using (public.is_admin());
 
 -- ADS
 drop policy if exists "ads_select_public_or_owner_or_admin" on public.ads;
+drop policy if exists "Enable read access for all users" on public.ads;
 create policy "ads_select_public_or_owner_or_admin" on public.ads
-  for select using (status = 'Validee' or seller_id = auth.uid() or public.is_admin());
+  for select to anon, authenticated
+  using (status = 'Validee' or seller_id = auth.uid() or public.is_admin());
 
 drop policy if exists "ads_insert_owner" on public.ads;
+drop policy if exists "Enable insert for authenticated users only" on public.ads;
+drop policy if exists "Allow insert for authenticated users" on public.ads;
 create policy "ads_insert_owner" on public.ads
-  for insert with check (
+  for insert to authenticated
+  with check (
     auth.uid() = seller_id
     and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.blocked = true)
     and (status = 'En_attente' or public.is_admin())
@@ -410,12 +454,14 @@ create policy "ads_insert_owner" on public.ads
 
 drop policy if exists "ads_update_owner_or_admin" on public.ads;
 create policy "ads_update_owner_or_admin" on public.ads
-  for update using (seller_id = auth.uid() or public.is_admin())
+  for update to authenticated
+  using (seller_id = auth.uid() or public.is_admin())
   with check (seller_id = auth.uid() or public.is_admin());
 
 drop policy if exists "ads_delete_owner_or_admin" on public.ads;
 create policy "ads_delete_owner_or_admin" on public.ads
-  for delete using (seller_id = auth.uid() or public.is_admin());
+  for delete to authenticated
+  using (seller_id = auth.uid() or public.is_admin());
 
 -- FAVORITES
 drop policy if exists "favorites_all_self" on public.favorites;
