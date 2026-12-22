@@ -1437,6 +1437,70 @@ begin
     updated_at = now();
 end $$;
 
+-- 11.12 Table unique de configuration globale (app_config) + RPC admin_set_app_config
+create table if not exists public.app_config (
+  key text primary key check (key in ('banners', 'credit_partners', 'site_settings')),
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_config enable row level security;
+revoke insert, update, delete, truncate on table public.app_config from public, anon, authenticated;
+grant select on table public.app_config to anon, authenticated;
+
+drop policy if exists "app_config_select_public" on public.app_config;
+create policy "app_config_select_public"
+  on public.app_config
+  for select
+  to anon, authenticated
+  using (true);
+
+create or replace function public.admin_set_app_config(
+  p_token text,
+  p_key text,
+  p_value jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_row public.app_config%rowtype;
+begin
+  perform public.require_admin_session(p_token);
+
+  if p_key is null or p_key not in ('banners', 'credit_partners', 'site_settings') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_key', 'message', 'Clé de configuration invalide.');
+  end if;
+
+  if p_value is null then
+    return jsonb_build_object('ok', false, 'error', 'invalid_value', 'message', 'Valeur JSON manquante.');
+  end if;
+
+  if p_key in ('banners', 'credit_partners') and jsonb_typeof(p_value) <> 'array' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_type', 'message', 'Une liste JSON (array) est attendue pour ' || p_key || '.');
+  end if;
+
+  if p_key = 'site_settings' and jsonb_typeof(p_value) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_type', 'message', 'Un objet JSON (object) est attendu pour site_settings.');
+  end if;
+
+  insert into public.app_config (key, value, updated_at)
+  values (p_key, p_value, now())
+  on conflict (key) do update
+  set
+    value = excluded.value,
+    updated_at = now()
+  returning * into v_row;
+
+  return jsonb_build_object('ok', true, 'row', to_jsonb(v_row));
+end;
+$$;
+
+revoke all on function public.admin_set_app_config(text, text, jsonb) from public;
+grant execute on function public.admin_set_app_config(text, text, jsonb) to anon, authenticated;
+
 -- Recharge immédiatement le cache de schéma PostgREST pour exposer les fonctions RPC
 notify pgrst, 'reload schema';
 
