@@ -392,6 +392,17 @@ const App = {
     }
     return false;
   },
+  adminRpcErrorToast(res, fallbackLabel){
+    const d = (res && res.data && typeof res.data === 'object') ? res.data : {};
+    const code = d.code || '';
+    const msg = d.message || d.error || d.details || '';
+    if(res && (res.status === 404 || code === 'PGRST202')){
+      this.toast(`⚠️ Fonction RPC manquante dans Supabase (${code || '404'}). Exécutez le script SQL admin.`);
+      return;
+    }
+    const suffix = [code, msg].filter(Boolean).join(' : ');
+    this.toast((fallbackLabel || 'Action impossible dans Supabase.') + (suffix ? ' (' + suffix + ')' : ''));
+  },
   sbGenId(prefix){
     if(typeof crypto !== 'undefined' && crypto.randomUUID){
       return prefix + '_' + crypto.randomUUID().replace(/-/g, '');
@@ -421,11 +432,11 @@ const App = {
     }
     return { ok: res.ok, status: res.status, data };
   },
-  async sbRestFetch(path, options){
+  async sbRestFetch(path, options, useUserToken = true){
     const cfg = this.getSupabaseConfig();
     if(!cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error('supabase_not_configured');
     const opts = options || {};
-    const token = this.state.userToken;
+    const token = useUserToken ? this.state.userToken : null;
     const headers = {
       'apikey': cfg.supabaseAnonKey,
       'Authorization': 'Bearer ' + (token || cfg.supabaseAnonKey),
@@ -804,6 +815,7 @@ const App = {
         if(setRes.ok && Array.isArray(setRes.data) && setRes.data[0]){
           this.sbApplySiteSettingsRow(setRes.data[0]);
         }
+        this._publicAdsFetchedAt = Date.now();
         this.route();
       }catch(e){ /* silencieux : conserve l'affichage par défaut */ }
       return;
@@ -1239,8 +1251,35 @@ const App = {
     </div>`;
   },
 
+  async refreshPublicAds(force){
+    if(!this.isDirectSupabaseReady() || this._publicAdsRefreshing) return;
+    const now = Date.now();
+    if(!force && this._publicAdsFetchedAt && (now - this._publicAdsFetchedAt) < 10000) return;
+    this._publicAdsRefreshing = true;
+    try{
+      let res = await this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, Boolean(this.state.userToken));
+      if(!res.ok && res.status === 401 && this.state.userToken){
+        res = await this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false);
+      }
+      if(res.ok && Array.isArray(res.data)){
+        const prevSig = this.state.ads.map(a=>`${a.id}:${a.status}:${(a.badges||[]).join(',')}`).join('|');
+        this.state.ads = res.data.map(a=>this.sbMapAd(a));
+        this._publicAdsFetchedAt = Date.now();
+        const nextSig = this.state.ads.map(a=>`${a.id}:${a.status}:${(a.badges||[]).join(',')}`).join('|');
+        if(prevSig !== nextSig){
+          const currentView = (location.hash.replace('#','').replace(/^\//,'').split(':')[0] || 'home');
+          if(currentView === 'home') this.renderHome(true);
+          else if(currentView === 'listings') this.renderListings();
+        }
+      }
+    }catch(e){ /* silencieux */ }
+    finally { this._publicAdsRefreshing = false; }
+  },
   /* ---------- ACCUEIL ---------- */
-  renderHome(){
+  renderHome(skipRefresh){
+    if(!skipRefresh && this.isDirectSupabaseReady()){
+      this.refreshPublicAds(false);
+    }
     const validAds = this.state.ads.filter(a=>a.status==='Validee');
     const premium = validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
     const recent = [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
@@ -3639,13 +3678,20 @@ const App = {
     const ad = this.state.ads.find(a=>a.id===adId);
     if(!ad) return;
     if(!confirm(`Supprimer définitivement l'annonce « ${ad.title} » ? Cette action est irréversible.`)) return;
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.adminToken){
+        this.state.adminAuthed = false;
+        this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+        this.renderAdminLogin();
+        return;
+      }
       try{
         const res = await this.sbRpc('admin_delete_ad', { p_token: this.state.adminToken, p_ad_id: adId });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Suppression impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Suppression impossible dans Supabase');
           return;
         }
+        this._publicAdsFetchedAt = 0;
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
     }
     this.state.ads = this.state.ads.filter(a=>a.id!==adId);
@@ -3780,7 +3826,7 @@ const App = {
           this.toast('Paramètres enregistrés dans Supabase ✅');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'enregistrement.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'enregistrement des paramètres");
         return;
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
     }
@@ -3808,8 +3854,7 @@ const App = {
         });
         if(!res.ok || !res.data?.ok){
           if(!this.handleAdminRpcUnauthorized(res)){
-            const errMsg = res.data?.message || res.data?.error || '';
-            this.toast('Action impossible dans Supabase' + (errMsg ? ' : ' + errMsg : '.'));
+            this.adminRpcErrorToast(res, 'Action impossible dans Supabase');
           }
           return;
         }
@@ -3820,6 +3865,7 @@ const App = {
           if(status==='Refusee') ad.refusalReason = nextReason;
           else delete ad.refusalReason;
         }
+        this._publicAdsFetchedAt = 0;
       }catch(e){
         ad.status = prevStatus;
         if(prevReason !== undefined) ad.refusalReason = prevReason; else delete ad.refusalReason;
@@ -3845,10 +3891,16 @@ const App = {
   async toggleAdBadge(adId, badge){
     const ad = this.state.ads.find(a=>a.id===adId);
     if(!ad) return;
+    if(this.isDirectSupabaseReady() && !this.state.adminToken){
+      this.state.adminAuthed = false;
+      this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+      this.renderAdminLogin();
+      return;
+    }
     const nextBadges = [...ad.badges];
     const idx = nextBadges.indexOf(badge);
     if(idx>-1) nextBadges.splice(idx,1); else nextBadges.push(badge);
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
       try{
         const res = await this.sbRpc('admin_update_ad', {
           p_token: this.state.adminToken,
@@ -3856,9 +3908,10 @@ const App = {
           p_payload: { badges: nextBadges }
         });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Action impossible sur les badges');
           return;
         }
+        this._publicAdsFetchedAt = 0;
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
     }
     ad.badges = nextBadges;
@@ -3866,7 +3919,13 @@ const App = {
   },
   async resolveReport(reportId){
     const r = this.state.reports.find(x=>x.id===reportId);
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.adminToken){
+        this.state.adminAuthed = false;
+        this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+        this.renderAdminLogin();
+        return;
+      }
       try{
         const res = await this.sbRpc('admin_resolve_report', {
           p_token: this.state.adminToken,
@@ -3874,7 +3933,7 @@ const App = {
           p_resolved: true
         });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Traitement du signalement impossible');
           return;
         }
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
@@ -3886,8 +3945,14 @@ const App = {
   async toggleUserBlock(userId){
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
+    if(this.isDirectSupabaseReady() && !this.state.adminToken){
+      this.state.adminAuthed = false;
+      this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+      this.renderAdminLogin();
+      return;
+    }
     const nextBlocked = !u.blocked;
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
       try{
         const res = await this.sbRpc('admin_update_user', {
           p_token: this.state.adminToken,
@@ -3895,7 +3960,7 @@ const App = {
           p_payload: { blocked: nextBlocked }
         });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Action impossible sur l’utilisateur');
           return;
         }
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
@@ -3907,8 +3972,14 @@ const App = {
   async toggleUserType(userId){
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
+    if(this.isDirectSupabaseReady() && !this.state.adminToken){
+      this.state.adminAuthed = false;
+      this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+      this.renderAdminLogin();
+      return;
+    }
     const nextType = u.type==='pro' ? 'particulier' : 'pro';
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
       try{
         const res = await this.sbRpc('admin_update_user', {
           p_token: this.state.adminToken,
@@ -3916,7 +3987,7 @@ const App = {
           p_payload: { type: nextType }
         });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Action impossible sur l’utilisateur');
           return;
         }
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
@@ -3929,16 +4000,23 @@ const App = {
     const u = this.userById(userId);
     if(!u || u.role==='admin') return;
     if(!confirm(`Supprimer définitivement le compte de ${u.name} ?`)) return;
-    if(this.isDirectSupabaseReady() && this.state.adminToken){
+    if(this.isDirectSupabaseReady()){
+      if(!this.state.adminToken){
+        this.state.adminAuthed = false;
+        this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+        this.renderAdminLogin();
+        return;
+      }
       try{
         const res = await this.sbRpc('admin_delete_user', {
           p_token: this.state.adminToken,
           p_user_id: userId
         });
         if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.toast('Suppression impossible.');
+          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Suppression du compte impossible');
           return;
         }
+        this._publicAdsFetchedAt = 0;
       }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
     }
     this.state.users = this.state.users.filter(x=>x.id!==userId);
@@ -4168,7 +4246,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'application globale.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'application globale");
         return;
       }
       this.toast("Supabase n'est pas configuré.");
@@ -4193,7 +4271,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'application du mode.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'application du mode");
         return;
       }
       this.toast("Supabase n'est pas configuré.");
@@ -4330,7 +4408,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'enregistrement.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'enregistrement de la bannière");
         return;
       }
       this.toast("Supabase n'est pas configuré.");
@@ -4350,7 +4428,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Suppression impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Suppression de la bannière impossible');
         return;
       }
       this.toast('Suppression impossible.');
@@ -4372,7 +4450,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Réorganisation impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Réorganisation impossible');
         return;
       }
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
@@ -4395,7 +4473,7 @@ const App = {
           this.adminRefreshBanners();
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Action impossible sur la bannière');
         return;
       }
       this.toast('Action impossible.');
@@ -4920,7 +4998,7 @@ const App = {
           this.renderAdmin('credit');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'enregistrement.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'enregistrement du partenaire");
         return;
       }
       this.toast("Supabase n'est pas configuré.");
@@ -4943,7 +5021,7 @@ const App = {
           this.renderAdmin('credit');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Action impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Action impossible sur le partenaire');
         return;
       }
       this.toast('Action impossible.');
@@ -4962,7 +5040,7 @@ const App = {
           this.renderAdmin('credit');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Suppression impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Suppression du partenaire impossible');
         return;
       }
       this.toast('Suppression impossible.');
@@ -4983,7 +5061,7 @@ const App = {
           this.renderAdmin('credit');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast('Réorganisation impossible.');
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Réorganisation impossible');
         return;
       }
     }catch(e){ this.toast('Erreur réseau — réessayez.'); }
@@ -5079,7 +5157,7 @@ const App = {
           this.renderAdmin('site');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'enregistrement.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'enregistrement Site & Footer");
         return;
       }
       this.toast("Supabase n'est pas configuré.");
@@ -5350,7 +5428,7 @@ const App = {
           this.renderAdmin('youtube');
           return;
         }
-        if(!this.handleAdminRpcUnauthorized(res)) this.toast("Échec de l'enregistrement.");
+        if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, "Échec de l'enregistrement YouTube");
         return;
       }
       this.toast("Supabase n'est pas configuré.");

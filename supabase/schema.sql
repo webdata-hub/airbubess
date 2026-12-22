@@ -908,7 +908,8 @@ begin
       when p_payload ? 'badges' and jsonb_typeof(p_payload->'badges') = 'array'
         then p_payload->'badges'
       else badges
-    end
+    end,
+    updated_at = now()
   where id = p_ad_id
   returning * into v_row;
 
