@@ -6434,6 +6434,69 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     }).join('');
   },
 
+  BLOG_EXTRA_ARTICLES: [
+    {
+      id: 'blog-immo-petite-cote-diamniadio',
+      tag: '🏡 Immobilier & Investissement',
+      readTime: '3 min de lecture',
+      title: 'Immobilier à Mbour, Saly et Diamniadio : où investir et comment sécuriser son achat en 2026 ?',
+      excerpt: "La Petite Côte (Saly, Mbour, Somone, Ngaparou) et le pôle urbain de Diamniadio attirent chaque année de plus en plus de familles, d'investisseurs et membres de la diaspora sénégalaise. Voici ce qu'il faut savoir avant d'acheter un terrain ou une villa.",
+      content: `La Petite Côte (Saly, Mbour, Somone, Ngaparou) et le pôle urbain de Diamniadio attirent chaque année de plus en plus de familles, d'investisseurs et membres de la diaspora sénégalaise. Voici ce qu'il faut savoir avant d'acheter un terrain ou une villa.
+
+## Pourquoi Diamniadio et la Petite Côte attirent autant ?
+• Diamniadio et Sébikotane bénéficient du TER, de l'autoroute à péage et de la proximité immédiate de l'aéroport AIBD, ce qui en fait une zone stratégique pour l'habitation et les locaux professionnels.
+• Saly, Somone et Mbour restent les destinations phares pour les résidences secondaires, la location saisonnière meublée et les projets touristiques.
+
+## Les 4 documents à vérifier avant d'acheter un terrain au Sénégal
+1. La nature juridique du terrain : vérifiez s'il s'agit d'un Titre Foncier (TF), d'un Bail ou d'une Délibération délivrée par la mairie.
+2. Le plan de situation (Nicad) : faites vérifier les coordonnées du terrain auprès des services du cadastre ou d'un géomètre agréé pour éviter tout litige de limites.
+3. L'état de droits réels : assurez-vous auprès de la conservation foncière que le terrain n'est ni hypothéqué ni déjà vendu à un tiers.
+4. Le passage devant notaire : toute transaction immobilière importante doit être officialisée par un notaire pour sécuriser définitivement votre propriété.
+
+👉 Trouvez votre terrain ou villa sur Airbubess Sénégal ou déposez votre recherche gratuitement.`,
+      ctaLabel: '🌴 Voir les biens à Thiès / Petite Côte',
+      ctaAction: "App.state.filters={category:'immobilier',subcategory:null,region:'Thiès',ville:null,quartier:null,minPrice:'',maxPrice:'',sort:'recent',query:'',gratuitOnly:false};App.go('listings')",
+      secondaryLabel: '+ Déposer une recherche gratuite',
+      secondaryAction: "App.go('post')"
+    },
+    {
+      id: 'blog-voiture-occasion-senegal',
+      tag: '🚗 Auto & Occasion',
+      readTime: '3 min de lecture',
+      title: "Acheter une voiture d'occasion au Sénégal : les 6 points essentiels à contrôler",
+      excerpt: "Acheter un véhicule d'occasion à Dakar, Thiès ou Saint-Louis (berline, 4x4, SUV ou utilitaire) représente un investissement important. Que la voiture vienne d'un particulier ou d'un parc automobile, prenez le temps de vérifier ces points essentiels avant de conclure.",
+      content: `Acheter un véhicule d'occasion à Dakar, Thiès ou Saint-Louis (berline, 4x4, SUV ou utilitaire) représente un investissement important. Que la voiture vienne d'un particulier ou d'un parc automobile, prenez le temps de vérifier ces 6 points avant de conclure.
+
+## Les contrôles indispensables avant l'achat
+1. L'état du moteur et de la boîte de vitesses : vérifiez l'absence de fumée anormale au démarrage à froid, testez le passage des vitesses et faites-vous accompagner par un mécanicien avec une valise de diagnostic.
+2. La climatisation et le système de refroidissement : contrôlez le radiateur, le ventilateur et la fraîcheur de la clim, indispensables au Sénégal.
+3. Les suspensions, pneus et freins : testez le véhicule sur route pour vérifier la tenue de route et l'usure des pneus.
+4. Les papiers administratifs : exigez les originaux de la carte grise au nom du vendeur, la visite technique valide, l'attestation d'assurance et les papiers de dédouanement pour un véhicule venant de l'étranger.
+5. Comparez les prix sur Airbubess avant de négocier afin de connaître le juste prix du marché.
+
+👉 Parcourez les annonces auto et moto disponibles au Sénégal sur Airbubess ou déposez votre annonce gratuitement en moins de 2 minutes.`,
+      ctaLabel: '🚗 Parcourir les voitures d’occasion',
+      ctaAction: "App.state.filters={category:'vehicules',subcategory:'voitures',region:null,ville:null,quartier:null,minPrice:'',maxPrice:'',sort:'recent',query:'',gratuitOnly:false};App.go('listings')",
+      secondaryLabel: '+ Déposer une annonce gratuite',
+      secondaryAction: "App.go('post')"
+    }
+  ],
+
+  toggleBlogArticle(articleId){
+    const safeId = String(articleId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const body = document.getElementById('body-' + safeId);
+    const btn = document.getElementById('btn-' + safeId);
+    const card = document.getElementById('card-' + safeId);
+    const excerpt = document.getElementById('excerpt-' + safeId);
+    if(!body || !btn) return;
+    const willOpen = body.hidden;
+    body.hidden = !willOpen;
+    if(excerpt) excerpt.hidden = willOpen;
+    if(card) card.classList.toggle('is-open', willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    btn.textContent = willOpen ? 'Réduire l’article ▲' : 'Lire l’article complet ▼';
+  },
+
   renderInfoPage(pageId){
     const aliases = { 'a_propos':'a-propos', 'comment_ca_marche':'comment-ca-marche', 'securite':'conseils-securite', 'pro':'boutique-pro', 'boost':'mise-en-avant' };
     const key = aliases[pageId] || pageId;
@@ -6449,6 +6512,59 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       ? (() => { try { return new Date(saved.updatedAt).toLocaleDateString('fr-FR', { year:'numeric', month:'long', day:'numeric' }); } catch(e){ return ''; } })()
       : '';
 
+    if(key === 'blog'){
+      const firstExcerpt = String(content || '').split(/\n{2,}/)[0] || '';
+      const primaryCard = `
+        <article class="blog-card is-open" id="card-blog-main">
+          <div class="blog-meta">
+            <span class="blog-tag">🏠 Location & Sécurité</span>
+            <span>3 min de lecture</span>
+          </div>
+          <h2>${this.escapeHtml(title)}</h2>
+          <p class="blog-excerpt" id="excerpt-blog-main" hidden>${this.escapeHtml(firstExcerpt)}</p>
+          <button type="button" class="blog-toggle" id="btn-blog-main" aria-expanded="true" aria-controls="body-blog-main" onclick="App.toggleBlogArticle('blog-main')">Réduire l’article ▲</button>
+          <div class="blog-body" id="body-blog-main">
+            ${this.formatFooterPageContent(content)}
+            <div class="blog-actions">
+              <button type="button" class="btn-primary" onclick="App.state.filters={category:'immobilier',subcategory:'location-immobilier',region:'Dakar',ville:null,quartier:null,minPrice:'',maxPrice:'',sort:'recent',query:'',gratuitOnly:false};App.go('listings')">🏠 Voir les offres de location à Dakar</button>
+            </div>
+          </div>
+        </article>`;
+
+      const extraCards = this.BLOG_EXTRA_ARTICLES.map(art => `
+        <article class="blog-card" id="card-${art.id}">
+          <div class="blog-meta">
+            <span class="blog-tag">${this.escapeHtml(art.tag)}</span>
+            <span>${this.escapeHtml(art.readTime)}</span>
+          </div>
+          <h2>${this.escapeHtml(art.title)}</h2>
+          <p class="blog-excerpt" id="excerpt-${art.id}">${this.escapeHtml(art.excerpt)}</p>
+          <button type="button" class="blog-toggle" id="btn-${art.id}" aria-expanded="false" aria-controls="body-${art.id}" onclick="App.toggleBlogArticle('${art.id}')">Lire l’article complet ▼</button>
+          <div class="blog-body" id="body-${art.id}" hidden>
+            ${this.formatFooterPageContent(art.content)}
+            <div class="blog-actions">
+              <button type="button" class="btn-primary" onclick="${art.ctaAction}">${this.escapeHtml(art.ctaLabel)}</button>
+              <button type="button" class="btn-secondary" onclick="${art.secondaryAction}">${this.escapeHtml(art.secondaryLabel)}</button>
+            </div>
+          </div>
+        </article>`).join('');
+
+      document.getElementById('app').innerHTML = `
+        <div style="font-size:12.5px;color:var(--text-muted);margin:16px 0 4px;">
+          <a onclick="App.go('home')" style="cursor:pointer;">Accueil</a> › <span>Blog & Conseils Airbubess</span>
+        </div>
+        <div class="info-page">
+          <h1>${def.icon} Blog & Conseils Airbubess</h1>
+          <p class="blog-subtitle">Guides pratiques, conseils anti-arnaque et astuces pour réussir vos projets immobiliers et automobiles au Sénégal.</p>
+          <div class="blog-list">
+            ${primaryCard}
+            ${extraCards}
+          </div>
+          <div class="info-updated">${updatedLabel ? `Dernière mise à jour : ${this.escapeHtml(updatedLabel)} · ` : ''}<a onclick="App.go('home')" style="cursor:pointer;text-decoration:underline;">Retour à l'accueil</a></div>
+        </div>`;
+      return;
+    }
+
     let extraHTML = '';
     if(key === 'contact'){
       const contactText = (this.state.siteSettings && this.state.siteSettings.footerContact || '').trim();
@@ -6459,8 +6575,6 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('post')">Déposer une annonce Pro</button></div>`;
     } else if(key === 'mise-en-avant'){
       extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('info','contact')">Contacter l'équipe commerciale</button></div>`;
-    } else if(key === 'blog'){
-      extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.state.filters={category:'immobilier',subcategory:'location-immobilier',region:'Dakar',ville:null,quartier:null,minPrice:'',maxPrice:'',sort:'recent',query:'',gratuitOnly:false};App.go('listings')">🏠 Voir les offres de location à Dakar</button></div>`;
     }
 
     document.getElementById('app').innerHTML = `
