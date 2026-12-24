@@ -6184,22 +6184,24 @@ Toutes les annonces déposées sont soumises à un contrôle avant mise en ligne
     },
     {
       key:'blog', group:'Plateforme', icon:'📰', label:'Blog',
-      title:'Blog & Conseils Airbubess',
-      content:`Retrouvez nos guides pratiques pour acheter malin, vendre plus vite et réussir votre activité en ligne au Sénégal.
+      title:'Comment louer un appartement sans se faire arnaquer à Dakar en 2026 ?',
+      content:`Trouver un logement à Dakar — que ce soit aux Almadies, à Mermoz, Sacré-Cœur, Parcelles Assainies, Ouakam ou Keur Massar — demande de la vigilance. Avec la forte demande immobilière au Sénégal, certains faux démarcheurs profitent de l'urgence des locataires. Voici les règles d'or pour louer en toute sécurité sur Airbubess Sénégal.
 
-## Bien vendre sur Internet au Sénégal
-- Prenez des photos lumineuses sous plusieurs angles, sans flou ni filigrane publicitaire.
-- Indiquez un prix réaliste en FCFA et précisez si le prix est négociable.
-- Décrivez l'état réel de l'article (neuf, très bon état, occasion), ses accessoires et votre quartier pour rassurer l'acheteur.
+## 1. Ne versez jamais d'argent avant d'avoir visité le logement
+C'est la règle la plus importante : aucun propriétaire sérieux ne vous demandera d'envoyer un acompte via Wave ou Orange Money pour « bloquer » un appartement avant une visite physique. Exigez toujours de voir le bien sur place, en journée, et vérifiez l'état de l'eau, de l'électricité (compteur Woyofal ou Senelec) et du voisinage.
 
-## Réussir son achat d'occasion
-- Comparez plusieurs annonces similaires à Dakar, Thiès ou dans votre région.
-- Posez des questions précises dans la messagerie intégrée avant de vous déplacer.
-- Testez toujours le produit sur place (téléphone, ordinateur, électroménager, véhicule) avant de payer.
+## 2. Vérifiez l'identité du propriétaire ou le mandat de l'agence
+Avant de signer un contrat de bail ou de verser une caution :
+• Demandez la pièce d'identité du bailleur ou le registre de commerce de l'agence immobilière.
+• Si vous passez par un courtier ou démarcheur, exigez la présence du propriétaire réel le jour de la signature et du paiement.
 
-## Développer sa Boutique Pro
-- Soignez votre description de boutique et regroupez tout votre catalogue dans votre vitrine partageable sur WhatsApp et Facebook.
-- Activez les options de mise en avant (Urgent, Premium) pour vos offres phares.`
+## 3. Respectez les règles légales de caution au Sénégal
+Au Sénégal, la loi encadre strictement les sommes demandées à l'entrée dans un logement à usage d'habitation (généralement deux mois de caution maximum plus le mois en cours, selon les dispositions en vigueur). Demandez toujours un reçu signé mentionnant le montant versé, l'adresse exacte du bien et la date.
+
+## 4. Privilégiez les annonces vérifiées sur Airbubess
+Sur Airbubess, vous pouvez comparer gratuitement des dizaines d'offres de studios, appartements F2, F3, F4 et villas à Dakar et dans tout le Sénégal, discuter directement avec les annonceurs et signaler toute annonce suspecte en un clic.
+
+👉 Consultez les dernières offres de location à Dakar sur Airbubess et trouvez votre futur logement en toute confiance.`
     },
     {
       key:'faq', group:'Assistance', icon:'❓', label:'FAQ',
@@ -6457,6 +6459,8 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
       extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('post')">Déposer une annonce Pro</button></div>`;
     } else if(key === 'mise-en-avant'){
       extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.go('info','contact')">Contacter l'équipe commerciale</button></div>`;
+    } else if(key === 'blog'){
+      extraHTML = `<div style="margin-top:18px;"><button class="btn-primary" onclick="App.state.filters={category:'immobilier',subcategory:'location-immobilier',region:'Dakar',ville:null,quartier:null,minPrice:'',maxPrice:'',sort:'recent',query:'',gratuitOnly:false};App.go('listings')">🏠 Voir les offres de location à Dakar</button></div>`;
     }
 
     document.getElementById('app').innerHTML = `
