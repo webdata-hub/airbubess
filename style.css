@@ -63,6 +63,8 @@ header.site-header{
 }
 .logo img{height:38px;width:auto;display:block;}
 .logo > span{color:#132A43;letter-spacing:inherit;}
+#brandLogoName{font-family:'Nunito',sans-serif;font-size:27px;line-height:27px;padding-bottom:0px;margin:0px 0px 0px -7px;}
+#brandLogoImg{padding:0px 0px 0px 0px;margin:0px -10px 10px 0px;}
 .header-search{
   flex:1;display:flex;background:var(--bg);border:1px solid var(--border);
   border-radius:999px;overflow:hidden;align-items:center;
