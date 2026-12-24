@@ -2778,6 +2778,24 @@ const App = {
       return null;
     }
   },
+  GEMINI_MODEL_ENDPOINT: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
+  async formatGeminiApiError(resp){
+    const status = resp ? resp.status : 0;
+    let raw = '';
+    try{ raw = await resp.text(); }catch(_){}
+    let errObj = null;
+    if(raw){
+      try{ errObj = JSON.parse(raw); }catch(_){}
+    }
+    const apiErr = (errObj && typeof errObj === 'object') ? (errObj.error || errObj) : null;
+    const apiMsg = apiErr && typeof apiErr.message === 'string' ? apiErr.message.trim() : '';
+    const apiStatus = apiErr && typeof apiErr.status === 'string' ? apiErr.status.trim() : '';
+    const detail = apiMsg || raw.trim();
+    if(detail){
+      return `HTTP ${status}${apiStatus ? ' (' + apiStatus + ')' : ''} : ${detail}`.slice(0, 500);
+    }
+    return `HTTP ${status}${resp && resp.statusText ? ' ' + resp.statusText : ''}`.trim();
+  },
   async generateAdWithAI(){
     const d = this.state.postDraft;
     if(!d || this.state.aiDrafting) return;
@@ -2862,10 +2880,13 @@ const App = {
     const timeoutId = controller ? setTimeout(()=>controller.abort(), 15000) : null;
     try{
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        this.GEMINI_MODEL_ENDPOINT,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim()
+          },
           signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -2878,7 +2899,11 @@ const App = {
         }
       );
       if(!resp.ok){
-        throw new Error(`HTTP ${resp.status}`);
+        const exactErr = await this.formatGeminiApiError(resp);
+        const msg = `Erreur API Gemini (${exactErr})`;
+        setStatus(msg, 'warn');
+        this.toast(msg);
+        return;
       }
       const data = await resp.json().catch(()=>({}));
       const rawText = (data?.candidates?.[0]?.content?.parts || [])
@@ -2889,7 +2914,10 @@ const App = {
       const genTitle = (parsed && typeof parsed.title === 'string') ? parsed.title.trim().slice(0, 160) : '';
       const genDesc = (parsed && typeof parsed.description === 'string') ? parsed.description.trim().slice(0, 4500) : '';
       if(!genTitle || !genDesc){
-        throw new Error('Réponse JSON incomplète');
+        const msg = 'Erreur API Gemini : réponse JSON incomplète ou invalide.';
+        setStatus(msg, 'warn');
+        this.toast(msg);
+        return;
       }
       d.title = genTitle;
       d.description = genDesc;
@@ -2899,8 +2927,11 @@ const App = {
       if(liveDescEl) liveDescEl.value = genDesc;
       setStatus("✨ Titre et description générés avec succès — relisez et ajustez si nécessaire avant de continuer.", 'ok');
       this.toast("✨ Titre et description générés avec l'IA !");
-    }catch(_){
-      const msg = "Impossible de joindre le service IA pour le moment. Vérifiez votre connexion ou complétez les champs manuellement.";
+    }catch(err){
+      const errDetail = (err && err.name === 'AbortError')
+        ? 'délai d’attente dépassé (timeout)'
+        : ((err && err.message) ? err.message : 'erreur réseau');
+      const msg = `Erreur API Gemini : ${errDetail}`;
       setStatus(msg, 'warn');
       this.toast(msg);
     } finally {
@@ -2949,10 +2980,13 @@ const App = {
       ].join('\n');
 
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        this.GEMINI_MODEL_ENDPOINT,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey.trim()
+          },
           signal: controller ? controller.signal : undefined,
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: moderationPrompt }] }],
@@ -2965,7 +2999,8 @@ const App = {
         }
       );
       if(!resp.ok){
-        return { status: 'En_attente', reason: `http_${resp.status}` };
+        const exactErr = await this.formatGeminiApiError(resp);
+        return { status: 'En_attente', reason: `http_${resp.status}`, apiError: exactErr };
       }
       const data = await resp.json().catch(()=>({}));
       const rawText = (data?.candidates?.[0]?.content?.parts || [])
@@ -2977,8 +3012,11 @@ const App = {
         return { status: 'Validee', reason: String(parsed.reason || 'ok').slice(0, 180) };
       }
       return { status: 'En_attente', reason: String((parsed && parsed.reason) || 'manual_review').slice(0, 180) };
-    }catch(_){
-      return { status: 'En_attente', reason: 'network_or_timeout' };
+    }catch(err){
+      const errDetail = (err && err.name === 'AbortError')
+        ? 'délai d’attente dépassé (timeout)'
+        : ((err && err.message) ? err.message : 'erreur réseau');
+      return { status: 'En_attente', reason: 'network_or_timeout', apiError: errDetail };
     } finally {
       if(timeoutId) clearTimeout(timeoutId);
     }
@@ -3121,6 +3159,8 @@ const App = {
               this.state.postDraft = null;
               if(savedAd.status === 'Validee'){
                 this.toast('🎉 Annonce vérifiée et publiée immédiatement en ligne !');
+              } else if(moderation && moderation.apiError){
+                this.toast(`Annonce enregistrée en attente — Erreur API Gemini : ${moderation.apiError}`);
               } else {
                 this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
               }
@@ -7156,6 +7196,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     const btn = document.getElementById('aiSendBtn'); if(btn) btn.disabled = true;
 
     let reply = '';
+    let geminiErrorMsg = '';
     try{
       // Rafraîchit les annonces approuvées en direct depuis Supabase si disponible (cache 10 s)
       if(this.isDirectSupabaseReady()){
@@ -7177,10 +7218,13 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
         const timeoutId = controller ? setTimeout(()=>controller.abort(), 15000) : null;
         try{
           const resp = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            this.GEMINI_MODEL_ENDPOINT,
             {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey.trim()
+              },
               signal: controller ? controller.signal : undefined,
               body: JSON.stringify({
                 system_instruction: { parts: [{ text: systemPrompt }] },
@@ -7196,17 +7240,24 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
             const data = await resp.json().catch(()=>({}));
             const parts = data?.candidates?.[0]?.content?.parts || [];
             reply = parts.map(p => (typeof p?.text === 'string' ? p.text : '')).filter(Boolean).join('\n').trim();
+          } else {
+            geminiErrorMsg = await this.formatGeminiApiError(resp);
           }
         } finally {
           if(timeoutId) clearTimeout(timeoutId);
         }
       }
-    }catch(_){
-      // Fallback utile si la clé Gemini n'est pas configurée ou en cas de coupure réseau
+    }catch(err){
+      geminiErrorMsg = (err && err.name === 'AbortError')
+        ? 'délai d’attente dépassé (timeout)'
+        : ((err && err.message) ? err.message : 'erreur réseau');
     }
 
     if(!reply){
       reply = this.aiBuildFallbackReply(text);
+      if(geminiErrorMsg){
+        reply = `⚠️ Erreur API Gemini (${geminiErrorMsg})\n\n${reply}`;
+      }
     }
 
     this.state.aiHistory.push({role:'assistant', content:reply});
