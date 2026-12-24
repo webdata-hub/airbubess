@@ -152,7 +152,7 @@ create table if not exists public.site_settings (
   logo_name text not null default 'Airbubess',
   footer_about text not null default '',
   footer_contact text not null default '',
-  copyright text not null default '© 2026 Airbubess — Tous droits réservés.',
+  copyright text not null default '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.',
   social jsonb not null default '{"facebook":"","x":"","instagram":"","youtube":"","linkedin":"","tiktok":"","whatsapp":""}'::jsonb,
   video_banner jsonb not null default '{"active":true,"title":"Découvrez les nouvelles offres en vidéo","subtitle":"Visites, démonstrations et bons plans en vidéo sur YouTube","channels":[],"videos":[]}'::jsonb,
   support_email text not null default 'support@airbubess.sn',
@@ -164,7 +164,7 @@ alter table public.site_settings add column if not exists logo_img text;
 alter table public.site_settings add column if not exists logo_name text not null default 'Airbubess';
 alter table public.site_settings add column if not exists footer_about text not null default '';
 alter table public.site_settings add column if not exists footer_contact text not null default '';
-alter table public.site_settings add column if not exists copyright text not null default '© 2026 Airbubess — Tous droits réservés.';
+alter table public.site_settings add column if not exists copyright text not null default '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.';
 alter table public.site_settings add column if not exists social jsonb not null default '{"facebook":"","x":"","instagram":"","youtube":"","linkedin":"","tiktok":"","whatsapp":""}'::jsonb;
 alter table public.site_settings add column if not exists video_banner jsonb not null default '{"active":true,"title":"Découvrez les nouvelles offres en vidéo","subtitle":"Visites, démonstrations et bons plans en vidéo sur YouTube","channels":[],"videos":[]}'::jsonb;
 alter table public.site_settings add column if not exists support_email text not null default 'support@airbubess.sn';

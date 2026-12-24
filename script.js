@@ -660,7 +660,7 @@ const App = {
       logoName: s.logo_name || 'Airbubess',
       footerAbout: s.footer_about || '',
       footerContact: s.footer_contact || '',
-      copyright: s.copyright || '© 2026 Airbubess — Tous droits réservés.',
+      copyright: s.copyright || '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.',
       social: s.social && typeof s.social === 'object' ? s.social : {},
       mobileApps: this.normalizeMobileApps(s.mobile_apps || s.mobileApps),
       footerPages: this.normalizeFooterPages(s.footer_pages || s.footerPages),
@@ -750,7 +750,7 @@ const App = {
       logo_name: String(cur.logoName || 'Airbubess').slice(0, 60),
       footer_about: String(cur.footerAbout || '').slice(0, 600),
       footer_contact: String(cur.footerContact || '').slice(0, 400),
-      copyright: String(cur.copyright || '© 2026 Airbubess — Tous droits réservés.').slice(0, 200),
+      copyright: String(cur.copyright || '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.').slice(0, 200),
       social: { ...this.FALLBACK_SITE.social, ...(cur.social || {}) },
       mobile_apps: {
         google_play_url: ma.googlePlayUrl,
@@ -4926,7 +4926,7 @@ const App = {
     logoName: 'Airbubess',
     footerAbout: '',
     footerContact: '',
-    copyright: '© 2026 Airbubess — Tous droits réservés.',
+    copyright: '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.',
     social: { facebook:'', x:'', instagram:'', youtube:'', linkedin:'' },
     mobileApps: { googlePlayUrl:'', googlePlayVisible:true, appStoreUrl:'', appStoreVisible:true },
     footerPages: {},
@@ -5704,7 +5704,7 @@ const App = {
         <h4 style="margin:20px 0 10px;">📝 Textes généraux du pied de page</h4>
         <div class="form-row"><label>Texte « à propos » (affiché sous le nom du site, 1re colonne du pied de page)</label><textarea id="ss_about" rows="3" maxlength="600" placeholder="ex : Airbubess est la plateforme de petites annonces qui connecte vendeurs et acheteurs partout au Sénégal…">${this.escapeHtml(aboutVal)}</textarea></div>
         <div class="form-row"><label>Contact (une ligne par coordonnée — affiché dans le footer et sur la page « Nous contacter »)</label><textarea id="ss_contact" rows="3" maxlength="400" placeholder="Téléphone : +221 77 000 00 00&#10;Email : contact@airbubess.sn&#10;Adresse : Dakar, Sénégal">${this.escapeHtml(contactVal)}</textarea></div>
-        <div class="form-row"><label>Ligne de copyright (tout en bas du site)</label><input type="text" id="ss_copyright" maxlength="160" value="${this.escapeHtml(copyVal)}" placeholder="© 2026 Airbubess — Tous droits réservés."></div>
+        <div class="form-row"><label>Ligne de copyright (tout en bas du site)</label><input type="text" id="ss_copyright" maxlength="200" value="${this.escapeHtml(copyVal)}" placeholder="© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services."></div>
 
         <h4 style="margin:20px 0 4px;">📱 Boutons Applications Mobiles (Google Play & App Store)</h4>
         <p style="color:var(--text-muted);font-size:12px;margin:4px 0 10px;">Affichez ou masquez chaque bouton. Si un bouton est affiché sans lien renseigné, le message « Application mobile bientôt disponible » s'affiche au clic.</p>
@@ -5795,7 +5795,7 @@ const App = {
       logoName: (document.getElementById('ss_logoName')?.value||'').trim() || 'Airbubess',
       footerAbout: (document.getElementById('ss_about')?.value||'').trim(),
       footerContact: (document.getElementById('ss_contact')?.value||'').trim(),
-      copyright: (document.getElementById('ss_copyright')?.value||'').trim() || '© 2026 Airbubess — Tous droits réservés.',
+      copyright: (document.getElementById('ss_copyright')?.value||'').trim() || '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.',
       social,
       mobileApps: {
         google_play_url: googlePlayUrl,

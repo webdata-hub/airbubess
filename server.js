@@ -196,7 +196,7 @@ function mapSiteSettingsRow(s) {
     logoName: s.logo_name || 'Airbubess',
     footerAbout: s.footer_about || '',
     footerContact: s.footer_contact || '',
-    copyright: s.copyright || '© 2026 Airbubess — Tous droits réservés.',
+    copyright: s.copyright || '© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.',
     social: s.social && typeof s.social === 'object' ? s.social : {},
     videoBanner: s.video_banner && typeof s.video_banner === 'object' ? s.video_banner : undefined,
     supportEmail: s.support_email || 'support@airbubess.sn',

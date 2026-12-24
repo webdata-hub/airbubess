@@ -232,7 +232,7 @@ begin
         "logo_name": "Airbubess",
         "footer_about": "",
         "footer_contact": "",
-        "copyright": "© 2026 Airbubess — Tous droits réservés.",
+        "copyright": "© 2026 Airbubess Sénégal — Tous droits réservés. La plateforme sénégalaise de petites annonces gratuites : immobilier, véhicules, emploi et services.",
         "social": {"facebook":"","x":"","instagram":"","youtube":"","linkedin":"","tiktok":"","whatsapp":""},
         "video_banner": {"active":true,"title":"Découvrez les nouvelles offres en vidéo","subtitle":"Visites, démonstrations et bons plans en vidéo sur YouTube","channels":[],"videos":[]},
         "support_email": "support@airbubess.sn",
