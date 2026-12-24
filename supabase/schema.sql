@@ -449,7 +449,7 @@ create policy "ads_insert_owner" on public.ads
   with check (
     auth.uid() = seller_id
     and not exists (select 1 from public.profiles p where p.id = auth.uid() and p.blocked = true)
-    and (status = 'En_attente' or public.is_admin())
+    and (status in ('En_attente', 'Validee') or public.is_admin())
   );
 
 drop policy if exists "ads_update_owner_or_admin" on public.ads;

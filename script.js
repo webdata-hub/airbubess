@@ -2532,18 +2532,22 @@ const App = {
       stepHtml = `
         <h3>2. Détails de l'annonce</h3>
         <div class="form-row">
-          <label>Titre de l'annonce</label>
+          <div class="ai-draft-label-row">
+            <label for="fldTitle">Titre de l'annonce</label>
+            <button type="button" class="ai-draft-btn" id="btnAiDraft" ${this.state.aiDrafting?'disabled':''} onclick="App.generateAdWithAI()">${this.state.aiDrafting?'⏳ Rédaction en cours...':"✨ Rédiger avec l'IA"}</button>
+          </div>
           <input type="text" id="fldTitle" value="${this.escapeHtml(d.title)}" placeholder="Ex : Toyota RAV4 2018 full options">
         </div>
+        <div id="aiDraftStatus" class="ai-draft-status" role="status" aria-live="polite"></div>
         <div class="form-row">
-          <label>Description</label>
+          <label for="fldDesc">Description</label>
           <textarea id="fldDesc" placeholder="Décrivez votre article ou service en détail...">${this.escapeHtml(d.description)}</textarea>
         </div>
         <div class="form-row">
           <label class="checkbox-row"><input type="checkbox" id="fldGratuit" ${d.gratuit?'checked':''} onchange="App.toggleGratuit(this.checked)"> Cette annonce est gratuite / à donner</label>
         </div>
         <div class="form-row" id="priceRow" style="${d.gratuit?'display:none;':''}">
-          <label>Prix (FCFA)</label>
+          <label for="fldPrice">Prix (FCFA)</label>
           <input type="number" id="fldPrice" value="${d.price}" placeholder="Ex : 250000">
         </div>
         ${this.renderDynamicFieldsHtml(d)}
@@ -2612,7 +2616,7 @@ const App = {
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${d.quartier||''} ${d.ville||''} ${d.region||''}</p>
           <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}</p>
         </div>
-        <p class="hint" style="margin-top:14px;">En publiant, votre annonce sera soumise à notre équipe de modération et apparaîtra avec le statut "En attente" jusqu'à validation.</p>
+        <p class="hint" style="margin-top:14px;">Vérification automatique instantanée à la publication : les annonces conformes aux règles d'Airbubess sont publiées immédiatement, sinon elles sont soumises à l'équipe de modération (« En attente »).</p>
         <div style="margin-top:12px;">${this.adWarningHTML()}</div>
       `;
     }
@@ -2755,6 +2759,230 @@ const App = {
       box.innerHTML = '';
     }
   },
+  parseGeminiJson(rawText){
+    const txt = String(rawText || '').trim();
+    if(!txt) return null;
+    const stripped = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    try{
+      const obj = JSON.parse(stripped);
+      return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
+    }catch(_){
+      const start = stripped.indexOf('{');
+      const end = stripped.lastIndexOf('}');
+      if(start >= 0 && end > start){
+        try{
+          const obj = JSON.parse(stripped.slice(start, end + 1));
+          return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : null;
+        }catch(__){}
+      }
+      return null;
+    }
+  },
+  async generateAdWithAI(){
+    const d = this.state.postDraft;
+    if(!d || this.state.aiDrafting) return;
+    const titleEl = document.getElementById('fldTitle');
+    const descEl = document.getElementById('fldDesc');
+    const priceEl = document.getElementById('fldPrice');
+    const gratuitEl = document.getElementById('fldGratuit');
+    const statusEl = document.getElementById('aiDraftStatus');
+    const btn = document.getElementById('btnAiDraft');
+
+    const setStatus = (msg, kind)=>{
+      if(!statusEl) return;
+      statusEl.className = 'ai-draft-status' + (kind === 'ok' ? ' is-ok' : (kind === 'warn' ? ' is-warn' : ''));
+      statusEl.textContent = msg || '';
+    };
+
+    const currentTitle = titleEl ? titleEl.value.trim() : String(d.title || '').trim();
+    const currentDesc = descEl ? descEl.value.trim() : String(d.description || '').trim();
+    const isGratuit = gratuitEl ? Boolean(gratuitEl.checked) : Boolean(d.gratuit);
+    const currentPrice = isGratuit ? 0 : (priceEl ? priceEl.value.trim() : String(d.price || '').trim());
+    d.title = currentTitle;
+    d.description = currentDesc;
+    d.gratuit = isGratuit;
+    d.price = currentPrice;
+
+    const cat = this.catById(d.category);
+    const sub = this.subById(d.category, d.subcategory);
+    const attrsEntries = Object.entries(d.attrs || {}).filter(([, v]) => String(v || '').trim() !== '');
+
+    if(!currentTitle && !currentDesc && !cat && !sub){
+      const msg = "Indiquez d'abord quelques mots-clés dans le titre ou la description (ex : iPhone 13 Pro 256Go Dakar).";
+      setStatus(msg, 'warn');
+      this.toast(msg);
+      if(titleEl) titleEl.focus();
+      return;
+    }
+
+    const apiKey = this.getGeminiApiKey();
+    if(!apiKey){
+      const msg = "L'aide à la rédaction IA n'est pas encore activée sur cet hébergement (clé VITE_GEMINI_API_KEY manquante). Vous pouvez rédiger votre annonce normalement.";
+      setStatus(msg, 'warn');
+      this.toast("✨ Clé API Gemini non configurée — rédaction manuelle disponible.");
+      return;
+    }
+
+    this.state.aiDrafting = true;
+    if(btn){
+      btn.disabled = true;
+      btn.textContent = '⏳ Rédaction en cours...';
+    }
+    setStatus("Génération d'un titre accrocheur et d'une description adaptée au marché sénégalais...", '');
+
+    const locParts = [d.quartier, d.ville, d.region].filter(Boolean);
+    const priceLabel = isGratuit
+      ? 'Gratuit / à donner'
+      : (currentPrice && Number(currentPrice) > 0 ? `${Number(currentPrice).toLocaleString('fr-FR')} FCFA` : 'Non précisé');
+    const contextLines = [
+      cat ? `Catégorie : ${cat.name}` : '',
+      sub ? `Sous-catégorie : ${sub.name}` : '',
+      `Prix : ${priceLabel}`,
+      locParts.length ? `Localisation : ${locParts.join(', ')}` : '',
+      attrsEntries.length ? `Caractéristiques fournies : ${attrsEntries.map(([k, v]) => `${k} = ${v}`).join(' ; ')}` : '',
+      currentTitle ? `Mots-clés / titre saisi : ${currentTitle}` : '',
+      currentDesc ? `Notes / brouillon description : ${currentDesc}` : ''
+    ].filter(Boolean).join('\n');
+
+    const prompt = [
+      "Tu es un rédacteur expert pour Airbubess Sénégal, plateforme de petites annonces en ligne au Sénégal.",
+      "À partir des informations fournies par le vendeur ci-dessous, rédige :",
+      "1) Un titre clair, accrocheur, crédible et précis en français (maximum 80 caractères, sans majuscules abusives ni spam d'emojis).",
+      "2) Une description structurée, fluide et adaptée au marché sénégalais en français (avec sauts de ligne et puces • courtes), mentionnant le prix en FCFA (ou Gratuit) si fourni, la localisation si fournie, et les caractéristiques fournies.",
+      "Règles strictes :",
+      "- N'invente JAMAIS de numéro de téléphone, d'adresse email, de prix absent, de marque/modèle absent ni de fausse promesse.",
+      "- Si une information manque, ne l'invente pas : reste sobre et propose simplement de contacter le vendeur via la messagerie Airbubess pour plus de détails ou organiser une visite/remise en main propre.",
+      "- Réponds UNIQUEMENT en JSON valide strict : {\"title\":\"...\",\"description\":\"...\"}.",
+      "",
+      "Informations du vendeur :",
+      contextLines
+    ].join('\n');
+
+    const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(()=>controller.abort(), 15000) : null;
+    try{
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.6,
+              maxOutputTokens: 700,
+              responseMimeType: 'application/json'
+            }
+          })
+        }
+      );
+      if(!resp.ok){
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      const data = await resp.json().catch(()=>({}));
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map(p => (typeof p?.text === 'string' ? p.text : ''))
+        .join('\n')
+        .trim();
+      const parsed = this.parseGeminiJson(rawText);
+      const genTitle = (parsed && typeof parsed.title === 'string') ? parsed.title.trim().slice(0, 160) : '';
+      const genDesc = (parsed && typeof parsed.description === 'string') ? parsed.description.trim().slice(0, 4500) : '';
+      if(!genTitle || !genDesc){
+        throw new Error('Réponse JSON incomplète');
+      }
+      d.title = genTitle;
+      d.description = genDesc;
+      const liveTitleEl = document.getElementById('fldTitle');
+      const liveDescEl = document.getElementById('fldDesc');
+      if(liveTitleEl) liveTitleEl.value = genTitle;
+      if(liveDescEl) liveDescEl.value = genDesc;
+      setStatus("✨ Titre et description générés avec succès — relisez et ajustez si nécessaire avant de continuer.", 'ok');
+      this.toast("✨ Titre et description générés avec l'IA !");
+    }catch(_){
+      const msg = "Impossible de joindre le service IA pour le moment. Vérifiez votre connexion ou complétez les champs manuellement.";
+      setStatus(msg, 'warn');
+      this.toast(msg);
+    } finally {
+      if(timeoutId) clearTimeout(timeoutId);
+      this.state.aiDrafting = false;
+      const liveBtn = document.getElementById('btnAiDraft');
+      if(liveBtn){
+        liveBtn.disabled = false;
+        liveBtn.textContent = "✨ Rédiger avec l'IA";
+      }
+    }
+  },
+  async moderateAdWithAI(payload){
+    const apiKey = this.getGeminiApiKey();
+    if(!apiKey){
+      return { status: 'En_attente', reason: 'no_api_key' };
+    }
+    const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(()=>controller.abort(), 8000) : null;
+    try{
+      const cat = this.catById(payload.category);
+      const sub = this.subById(payload.category, payload.subcategory);
+      const adSummary = [
+        `Catégorie : ${cat ? cat.name : payload.category}${sub ? ' > ' + sub.name : (payload.subcategory ? ' > ' + payload.subcategory : '')}`,
+        `Prix : ${payload.gratuit ? 'Gratuit' : `${Number(payload.price || 0).toLocaleString('fr-FR')} FCFA`}`,
+        `Localisation : ${[payload.quartier, payload.ville, payload.region].filter(Boolean).join(', ')}`,
+        `Titre : ${String(payload.title || '').slice(0, 160)}`,
+        `Description : ${String(payload.description || '').slice(0, 2000)}`,
+        payload.attrs && Object.keys(payload.attrs).length ? `Caractéristiques : ${JSON.stringify(payload.attrs).slice(0, 600)}` : ''
+      ].filter(Boolean).join('\n');
+
+      const moderationPrompt = [
+        "Tu es le modérateur automatique d'Airbubess Sénégal (plateforme de petites annonces légales au Sénégal).",
+        "Analyse l'annonce suivante et décide si elle est légitime, claire et conforme pour une publication immédiate.",
+        "Refuse (approved: false) uniquement en cas de :",
+        "- Produit ou service illégal ou dangereux (armes, drogues, faux papiers, prostitution, escroquerie financière, piratage, etc.).",
+        "- Arnaque manifeste (demande d'acompte/paiement Wave ou Orange Money avant visite, promesse irréaliste, faux gain facile, phishing).",
+        "- Insulte, propos haineux, harcèlement ou contenu explicite/choquant.",
+        "- Spam manifeste, texte incohérent/charabia ou publicité trompeuse répétée.",
+        "Sinon, si l'annonce ressemble à une vraie petite annonce normale et respectueuse, approuve-la (approved: true).",
+        "En cas de doute sérieux, réponds approved: false pour vérification humaine.",
+        "Réponds UNIQUEMENT en JSON valide strict : {\"approved\": true, \"reason\": \"...\"} ou {\"approved\": false, \"reason\": \"...\"}.",
+        "",
+        "Annonce à analyser :",
+        adSummary
+      ].join('\n');
+
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller ? controller.signal : undefined,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: moderationPrompt }] }],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: 200,
+              responseMimeType: 'application/json'
+            }
+          })
+        }
+      );
+      if(!resp.ok){
+        return { status: 'En_attente', reason: `http_${resp.status}` };
+      }
+      const data = await resp.json().catch(()=>({}));
+      const rawText = (data?.candidates?.[0]?.content?.parts || [])
+        .map(p => (typeof p?.text === 'string' ? p.text : ''))
+        .join('\n')
+        .trim();
+      const parsed = this.parseGeminiJson(rawText);
+      if(parsed && parsed.approved === true){
+        return { status: 'Validee', reason: String(parsed.reason || 'ok').slice(0, 180) };
+      }
+      return { status: 'En_attente', reason: String((parsed && parsed.reason) || 'manual_review').slice(0, 180) };
+    }catch(_){
+      return { status: 'En_attente', reason: 'network_or_timeout' };
+    } finally {
+      if(timeoutId) clearTimeout(timeoutId);
+    }
+  },
   submitAd(){
     const d = this.state.postDraft;
     if(!d || this.state.adPublishing) return;
@@ -2840,6 +3068,11 @@ const App = {
               this.toast('⛔ Profil vendeur introuvable dans Supabase.');
               return;
             }
+            setPublishing(true, '⏳ Vérification automatique...');
+            const moderation = await this.moderateAdWithAI(payload);
+            const targetStatus = moderation.status === 'Validee' ? 'Validee' : 'En_attente';
+            setPublishing(true, '⏳ Enregistrement dans Supabase...');
+
             // Colonnes strictement alignées avec public.ads
             const adRow = {
               id: this.sbGenId('ad'),
@@ -2854,21 +3087,43 @@ const App = {
               quartier: payload.quartier,
               photos: payload.photos,
               seller_id: user.id,
-              status: 'En_attente',
+              status: targetStatus,
               badges: user.type === 'pro' ? ['pro'] : [],
               views: 0,
               attrs: payload.attrs
             };
-            const res = await this.sbRestFetch('/ads', {
+            let res = await this.sbRestFetch('/ads', {
               method:'POST',
               headers:{ 'Prefer':'return=representation' },
               body: JSON.stringify(adRow)
             });
+
+            // Repli de sécurité : si la politique RLS Supabase bloque l'insertion directe en 'Validee',
+            // on réessaie immédiatement en 'En_attente' afin de ne jamais perdre l'annonce du vendeur.
+            if(!res.ok && adRow.status === 'Validee'){
+              const rlsObj = (res.data && typeof res.data === 'object') ? res.data : {};
+              const rlsMsg = String(rlsObj.message || rlsObj.details || rlsObj.hint || '').toLowerCase();
+              const rlsCode = String(rlsObj.code || '');
+              if(res.status === 403 || rlsCode === '42501' || rlsMsg.includes('row-level security')){
+                adRow.status = 'En_attente';
+                res = await this.sbRestFetch('/ads', {
+                  method:'POST',
+                  headers:{ 'Prefer':'return=representation' },
+                  body: JSON.stringify(adRow)
+                });
+              }
+            }
+
             if(res.ok && Array.isArray(res.data) && res.data[0]){
               this.clearPostAdError();
-              this.state.ads.unshift(this.sbMapAd(res.data[0]));
+              const savedAd = this.sbMapAd(res.data[0]);
+              this.state.ads.unshift(savedAd);
               this.state.postDraft = null;
-              this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
+              if(savedAd.status === 'Validee'){
+                this.toast('🎉 Annonce vérifiée et publiée immédiatement en ligne !');
+              } else {
+                this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
+              }
               this.go('account','annonces');
               return;
             }
