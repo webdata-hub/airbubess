@@ -559,6 +559,11 @@ begin
         then p_payload->'badges'
       else badges
     end,
+    created_at = case
+      when coalesce((p_payload->>'renew')::boolean, false) = true
+        then now()
+      else created_at
+    end,
     updated_at = now()
   where id = p_ad_id
   returning * into v_row;

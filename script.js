@@ -295,6 +295,8 @@ const App = {
     otp: { method:'phone', contact:'', code:'', onSuccess:null },
     activeChatId:'c1',
     notifs: [],        // notifications serveur de l'utilisateur connecté
+    searchAlerts: [],  // alertes de recherche sauvegardées localement
+    searchAlertNotifs: [], // nouvelles annonces correspondant aux alertes
     pendingChatId: null, // conversation à ouvrir après connexion (clic sur notification)
     banners: null,       // bannières partenaires/sponsors chargées depuis le serveur (gérables dans l'admin)
     bnEditorId: null,    // bannière en cours d'édition dans l'admin (null = création)
@@ -351,10 +353,20 @@ const App = {
       }
     });
     this.route();
+    this.loadSearchAlerts();
     this.loadBackendBootstrap();
     this.initNotificationSystem();
+    this.updateNotifBadge();
     this.initAssistant();
     this.initPWAInstall();
+    // Vérification périodique discrète des alertes de recherche actives
+    if(this.isDirectSupabaseReady()){
+      setInterval(()=>{
+        if(this.state.searchAlerts && this.state.searchAlerts.length){
+          this.refreshPublicAds(false);
+        }
+      }, 60000);
+    }
   },
   authHeaders(){
     const token = this.state.userToken;
@@ -1037,7 +1049,10 @@ const App = {
           this.sbRestFetch('/public_profiles?select=*&limit=200', { method:'GET' }, false),
           this.sbFetchAppConfig()
         ]);
-        if(adsRes.ok && Array.isArray(adsRes.data)) this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+        if(adsRes.ok && Array.isArray(adsRes.data)){
+          this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+          this.checkSearchAlerts(true);
+        }
         if(profRes.ok && Array.isArray(profRes.data)){
           this.state.users = profRes.data.map(p=>({
             id: p.id,
@@ -1125,6 +1140,7 @@ const App = {
         }
         if(adsRes.ok && Array.isArray(adsRes.data)){
           this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+          this.checkSearchAlerts(true);
         }
         if(Array.isArray(chats)) this.state.chats = chats;
       }catch(e){ /* silencieux */ }
@@ -1297,7 +1313,286 @@ const App = {
     if(diff===1) return "Hier";
     return `il y a ${diff} jours`;
   },
-  statusLabel(s){ return {En_attente:'En attente', Validee:'Validée', Refusee:'Refusée'}[s] || s; },
+  AD_MAX_AGE_DAYS: 60,
+  AD_MAX_AGE_MS: 60 * 24 * 60 * 60 * 1000,
+  SEARCH_ALERTS_KEY: 'airbubess_search_alerts_v1',
+  SEARCH_ALERT_NOTIFS_KEY: 'airbubess_search_alert_notifs_v1',
+  isAdExpired(ad){
+    if(!ad || ad.status !== 'Validee') return false;
+    const created = Number(ad.createdAt || 0);
+    if(!created) return false;
+    return (Date.now() - created) >= this.AD_MAX_AGE_MS;
+  },
+  isPublicAd(ad){
+    return Boolean(ad && ad.status === 'Validee' && !this.isAdExpired(ad));
+  },
+  adDaysLeft(ad){
+    if(!ad || !ad.createdAt) return this.AD_MAX_AGE_DAYS;
+    const rem = this.AD_MAX_AGE_MS - (Date.now() - Number(ad.createdAt));
+    return Math.max(0, Math.ceil(rem / 86400000));
+  },
+  statusLabel(s){ return {En_attente:'En attente', Validee:'Validée', Refusee:'Refusée', Archivee:'Archivée (+60j)'}[s] || s; },
+  async renewAd(adId, fromAdmin){
+    const ad = this.state.ads.find(a=>a.id===adId);
+    if(!ad) return;
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    if(this.isDirectSupabaseReady()){
+      if(fromAdmin){
+        if(!this.state.adminToken){
+          this.state.adminAuthed = false;
+          this.toast('Session expirée — reconnectez-vous à votre espace admin.');
+          this.renderAdminLogin();
+          return;
+        }
+        try{
+          const res = await this.sbRpc('admin_update_ad', {
+            p_token: this.state.adminToken,
+            p_ad_id: adId,
+            p_payload: { renew: true, created_at: nowIso, status: ad.status === 'Validee' ? 'Validee' : ad.status }
+          });
+          if(!res.ok || !res.data?.ok){
+            if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Renouvellement impossible dans Supabase');
+            return;
+          }
+          const returnedTs = res.data?.ad?.created_at ? new Date(res.data.ad.created_at).getTime() : 0;
+          let renewedPersisted = returnedTs && (nowMs - returnedTs) < 86400000;
+          // Repli si la RPC Supabase n'a pas encore été mise à jour avec le paramètre renew
+          if(!renewedPersisted && this.state.userToken){
+            const patchRes = await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), {
+              method: 'PATCH',
+              headers: { 'Prefer': 'return=representation' },
+              body: JSON.stringify({ created_at: nowIso })
+            }).catch(()=>null);
+            if(patchRes && patchRes.ok && Array.isArray(patchRes.data) && patchRes.data[0]){
+              const pTs = patchRes.data[0].created_at ? new Date(patchRes.data[0].created_at).getTime() : 0;
+              if(pTs && (nowMs - pTs) < 86400000) renewedPersisted = true;
+            }
+          }
+          if(!renewedPersisted){
+            this.toast('⚠️ Exécutez la mise à jour SQL de admin_update_ad dans Supabase pour persister le renouvellement.');
+            return;
+          }
+        }catch(_){
+          this.toast('Erreur réseau lors du renouvellement — réessayez.');
+          return;
+        }
+      } else {
+        if(!this.state.userToken){
+          this.toast('Connectez-vous pour renouveler votre annonce.');
+          this.openLoginModal(()=>this.renewAd(adId, false));
+          return;
+        }
+        try{
+          const res = await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId), {
+            method: 'PATCH',
+            headers: { 'Prefer': 'return=representation' },
+            body: JSON.stringify({ created_at: nowIso })
+          });
+          if(!res.ok){
+            this.toast('⛔ Impossible de renouveler cette annonce dans Supabase.');
+            return;
+          }
+        }catch(_){
+          this.toast('Erreur réseau lors du renouvellement — réessayez.');
+          return;
+        }
+      }
+      this._publicAdsFetchedAt = 0;
+    }
+    ad.createdAt = nowMs;
+    this.checkSearchAlerts(true);
+    this.toast('🔄 Annonce renouvelée et remise en ligne pour 60 jours !');
+    if(fromAdmin){
+      this.renderAdmin('annonces');
+    } else {
+      const currentView = (location.hash.replace('#','').replace(/^\//,'').split(':')[0] || 'home');
+      if(currentView === 'ad') this.renderAdDetail(adId);
+      else this.renderAccount('annonces');
+    }
+  },
+  loadSearchAlerts(){
+    try{
+      const rawAlerts = localStorage.getItem(this.SEARCH_ALERTS_KEY);
+      const rawNotifs = localStorage.getItem(this.SEARCH_ALERT_NOTIFS_KEY);
+      this.state.searchAlerts = rawAlerts ? (JSON.parse(rawAlerts) || []) : [];
+      this.state.searchAlertNotifs = rawNotifs ? (JSON.parse(rawNotifs) || []) : [];
+      if(!Array.isArray(this.state.searchAlerts)) this.state.searchAlerts = [];
+      if(!Array.isArray(this.state.searchAlertNotifs)) this.state.searchAlertNotifs = [];
+    }catch(_){
+      this.state.searchAlerts = [];
+      this.state.searchAlertNotifs = [];
+    }
+  },
+  saveSearchAlerts(){
+    try{ localStorage.setItem(this.SEARCH_ALERTS_KEY, JSON.stringify(this.state.searchAlerts.slice(0, 25))); }catch(_){}
+  },
+  saveSearchAlertNotifs(){
+    try{ localStorage.setItem(this.SEARCH_ALERT_NOTIFS_KEY, JSON.stringify(this.state.searchAlertNotifs.slice(0, 40))); }catch(_){}
+  },
+  adMatchesCriteria(ad, f){
+    if(!this.isPublicAd(ad) || !f) return false;
+    if(f.category && ad.category !== f.category) return false;
+    if(f.subcategory && ad.subcategory !== f.subcategory) return false;
+    if(f.region && ad.region !== f.region) return false;
+    if(f.ville && ad.ville !== f.ville) return false;
+    if(f.quartier && ad.quartier !== f.quartier) return false;
+    if(f.minPrice && Number(ad.price || 0) < Number(f.minPrice)) return false;
+    if(f.maxPrice && Number(ad.price || 0) > Number(f.maxPrice)) return false;
+    if(f.gratuitOnly && !ad.gratuit) return false;
+    if(f.query){
+      const q = this.aiNormalizeText(f.query);
+      const hay = this.aiNormalizeText(`${ad.title || ''} ${ad.description || ''}`);
+      if(q && !hay.includes(q)) return false;
+    }
+    return true;
+  },
+  describeSearchCriteria(f){
+    const parts = [];
+    if(f.query) parts.push(`« ${f.query} »`);
+    if(f.category){
+      const c = this.catById(f.category);
+      const s = f.subcategory ? this.subById(f.category, f.subcategory) : null;
+      parts.push(c ? (s ? `${c.name} › ${s.name}` : c.name) : f.category);
+    }
+    const loc = [f.quartier, f.ville, f.region].filter(Boolean).join(', ');
+    if(loc) parts.push(loc);
+    if(f.gratuitOnly) parts.push('Gratuit');
+    else if(f.minPrice || f.maxPrice){
+      if(f.minPrice && f.maxPrice) parts.push(`${Number(f.minPrice).toLocaleString('fr-FR')}–${Number(f.maxPrice).toLocaleString('fr-FR')} FCFA`);
+      else if(f.minPrice) parts.push(`Dès ${Number(f.minPrice).toLocaleString('fr-FR')} FCFA`);
+      else parts.push(`Max ${Number(f.maxPrice).toLocaleString('fr-FR')} FCFA`);
+    }
+    return parts.length ? parts.join(' · ') : 'Toutes les nouvelles annonces';
+  },
+  createSearchAlert(){
+    const inp = document.getElementById('listingsSearchInput');
+    if(inp) this.state.filters.query = inp.value.trim();
+    const minEl = document.getElementById('fMin');
+    const maxEl = document.getElementById('fMax');
+    if(minEl) this.state.filters.minPrice = minEl.value.trim();
+    if(maxEl) this.state.filters.maxPrice = maxEl.value.trim();
+
+    const f = this.state.filters;
+    const criteria = {
+      category: f.category || null,
+      subcategory: f.subcategory || null,
+      region: f.region || null,
+      ville: f.ville || null,
+      quartier: f.quartier || null,
+      minPrice: f.minPrice || '',
+      maxPrice: f.maxPrice || '',
+      query: String(f.query || '').trim(),
+      gratuitOnly: Boolean(f.gratuitOnly)
+    };
+    const sig = JSON.stringify(criteria);
+    if(this.state.searchAlerts.some(a => JSON.stringify(a.filters) === sig)){
+      this.toast('🔔 Cette alerte de recherche existe déjà dans vos Alertes.');
+      return;
+    }
+    const label = this.describeSearchCriteria(criteria);
+    const currentMatches = this.state.ads.filter(a => this.adMatchesCriteria(a, criteria)).map(a => String(a.id));
+    this.state.searchAlerts.unshift({
+      id: this.uid('alrt'),
+      label,
+      filters: criteria,
+      createdAt: Date.now(),
+      seenAdIds: currentMatches.slice(0, 300)
+    });
+    this.saveSearchAlerts();
+    this.updateNotifBadge();
+    this.toast(`🔔 Alerte créée pour « ${label} » — vous serez averti dès qu'une nouvelle annonce correspond !`, 4500);
+  },
+  deleteSearchAlert(alertId){
+    this.state.searchAlerts = this.state.searchAlerts.filter(a => a.id !== alertId);
+    this.state.searchAlertNotifs = this.state.searchAlertNotifs.filter(n => n.alertId !== alertId);
+    this.saveSearchAlerts();
+    this.saveSearchAlertNotifs();
+    this.updateNotifBadge();
+    this.toast('Alerte de recherche supprimée.');
+    this.openNotifPanel();
+  },
+  openSavedSearchAlert(alertId){
+    const alrt = this.state.searchAlerts.find(a => a.id === alertId);
+    if(!alrt) return;
+    this.state.filters = { ...alrt.filters, sort: 'recent' };
+    this.closeModal();
+    this.go('listings');
+  },
+  openSearchAlertAd(notifId, adId){
+    const n = this.state.searchAlertNotifs.find(x => x.id === notifId);
+    if(n){
+      n.read = true;
+      this.saveSearchAlertNotifs();
+      this.updateNotifBadge();
+    }
+    this.closeModal();
+    this.go('ad', adId);
+  },
+  markAllSearchAlertsRead(){
+    let changed = false;
+    this.state.searchAlertNotifs.forEach(n => {
+      if(!n.read){ n.read = true; changed = true; }
+    });
+    if(changed){
+      this.saveSearchAlertNotifs();
+      this.updateNotifBadge();
+    }
+  },
+  checkSearchAlerts(notifyUser){
+    const alerts = this.state.searchAlerts;
+    if(!Array.isArray(alerts) || !alerts.length) return;
+    let totalNew = 0;
+    let alertsChanged = false;
+    let notifsChanged = false;
+    let lastLabel = '';
+    alerts.forEach(alrt => {
+      if(!Array.isArray(alrt.seenAdIds)) alrt.seenAdIds = [];
+      const seen = new Set(alrt.seenAdIds.map(String));
+      const matches = this.state.ads.filter(a => this.adMatchesCriteria(a, alrt.filters));
+      matches.forEach(ad => {
+        const sid = String(ad.id);
+        if(seen.has(sid)) return;
+        seen.add(sid);
+        alrt.seenAdIds.push(sid);
+        if(alrt.seenAdIds.length > 400) alrt.seenAdIds = alrt.seenAdIds.slice(-400);
+        alertsChanged = true;
+        this.state.searchAlertNotifs.unshift({
+          id: this.uid('an'),
+          alertId: alrt.id,
+          alertLabel: alrt.label,
+          adId: ad.id,
+          adTitle: ad.title,
+          adPrice: ad.price,
+          adGratuit: Boolean(ad.gratuit),
+          adLoc: [ad.quartier, ad.ville].filter(Boolean).join(', '),
+          ts: Date.now(),
+          read: false
+        });
+        notifsChanged = true;
+        totalNew++;
+        lastLabel = alrt.label;
+      });
+    });
+    if(alertsChanged) this.saveSearchAlerts();
+    if(notifsChanged){
+      this.state.searchAlertNotifs = this.state.searchAlertNotifs.slice(0, 40);
+      this.saveSearchAlertNotifs();
+      this.updateNotifBadge();
+      if(notifyUser && totalNew > 0){
+        const msg = totalNew === 1
+          ? `🔔 1 nouvelle annonce correspond à votre alerte « ${lastLabel} » !`
+          : `🔔 ${totalNew} nouvelles annonces correspondent à vos alertes !`;
+        this.toast(msg, 5000);
+        try{
+          if(('Notification' in window) && Notification.permission === 'granted'){
+            const n = new Notification('Airbubess · Alerte recherche', { body: msg });
+            n.onclick = ()=>{ window.focus(); this.openNotifPanel(); };
+          }
+        }catch(_){}
+      }
+    }
+  },
   userById(id){ return this.state.users.find(u=>u.id===id); },
   catById(id){ return CATEGORIES.find(c=>c.id===id); },
   subById(catId, subId){ const c=this.catById(catId); return c ? c.subs.find(s=>s.id===subId) : null; },
@@ -1499,7 +1794,9 @@ const App = {
     const fav = this.state.favorites.has(ad.id);
     const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('') + (ad.gratuit?'<span class="badge gratuit">Gratuit</span>':'');
     const locStr = `${ad.quartier}, ${ad.ville}`;
-    const statusTag = ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '';
+    const statusTag = this.isAdExpired(ad)
+      ? `<span class="status-tag">Archivée</span>`
+      : (ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '');
     return `<div class="ad-card" onclick="App.go('ad','${ad.id}')">
       <div class="thumb-wrap">
         <img src="${ad.photos[0]}" alt="${this.escapeHtml(ad.title)}">
@@ -1539,10 +1836,11 @@ const App = {
         res = await this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false);
       }
       if(res.ok && Array.isArray(res.data)){
-        const prevSig = this.state.ads.map(a=>`${a.id}:${a.status}:${(a.badges||[]).join(',')}`).join('|');
+        const prevSig = this.state.ads.map(a=>`${a.id}:${a.status}:${a.createdAt}:${(a.badges||[]).join(',')}`).join('|');
         this.state.ads = res.data.map(a=>this.sbMapAd(a));
         this._publicAdsFetchedAt = Date.now();
-        const nextSig = this.state.ads.map(a=>`${a.id}:${a.status}:${(a.badges||[]).join(',')}`).join('|');
+        this.checkSearchAlerts(true);
+        const nextSig = this.state.ads.map(a=>`${a.id}:${a.status}:${a.createdAt}:${(a.badges||[]).join(',')}`).join('|');
         if(prevSig !== nextSig){
           const currentView = (location.hash.replace('#','').replace(/^\//,'').split(':')[0] || 'home');
           if(currentView === 'home') this.renderHome(true);
@@ -1558,7 +1856,7 @@ const App = {
       this.refreshPublicAds(false);
       this.refreshAppConfig(false);
     }
-    const validAds = this.state.ads.filter(a=>a.status==='Validee');
+    const validAds = this.state.ads.filter(a=>this.isPublicAd(a));
     const premium = validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
     const recent = [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
 
@@ -1586,7 +1884,7 @@ const App = {
   /* ---------- LISTE / RECHERCHE / FILTRES ---------- */
   getFilteredAds(){
     const f = this.state.filters;
-    let list = this.state.ads.filter(a=>a.status==='Validee');
+    let list = this.state.ads.filter(a=>this.isPublicAd(a));
     if(f.category) list = list.filter(a=>a.category===f.category);
     if(f.subcategory) list = list.filter(a=>a.subcategory===f.subcategory);
     if(f.region) list = list.filter(a=>a.region===f.region);
@@ -1676,8 +1974,9 @@ const App = {
         </aside>
         <section>
           <div class="listings-toolbar">
-            <input type="text" placeholder="Rechercher dans les résultats..." value="${this.escapeHtml(f.query)}" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;min-width:220px;"
+            <input id="listingsSearchInput" type="text" placeholder="Rechercher dans les résultats..." value="${this.escapeHtml(f.query)}" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;min-width:220px;"
               onkeydown="if(event.key==='Enter'){App.updateFilter('query', this.value); App.go('listings');}">
+            <button type="button" class="search-alert-btn" onclick="App.createSearchAlert()">🔔 Créer une alerte pour cette recherche</button>
             <span class="results-count" id="resultsCount"></span>
           </div>
           <div class="listing-grid" id="listingsGrid"></div>
@@ -1711,6 +2010,13 @@ const App = {
   renderAdDetail(id){
     const ad = this.state.ads.find(a=>a.id===id);
     if(!ad){ document.getElementById('app').innerHTML = `<div class="empty-state"><p>Annonce introuvable.</p></div>`; return; }
+    const isOwner = Boolean(this.state.currentUser && this.state.currentUser.id === ad.sellerId);
+    const isAdm = Boolean(this.state.adminAuthed);
+    const expired = this.isAdExpired(ad);
+    if(expired && !isOwner && !isAdm){
+      document.getElementById('app').innerHTML = `<div class="empty-state"><div class="emoji">📦</div><p>Cette annonce a été archivée (plus de 60 jours) et n'est plus disponible en public.</p><button class="btn-primary" onclick="App.go('listings')">Voir les annonces actives</button></div>`;
+      return;
+    }
     ad.views = (ad.views||0) + 1;
     if(this.isDirectSupabaseReady()){
       this.sbRpc('increment_ad_views', { p_ad_id: ad.id }).catch(()=>{});
@@ -1730,7 +2036,12 @@ const App = {
 
     const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('');
 
-    const similar = this.state.ads.filter(a=>a.status==='Validee' && a.category===ad.category && a.id!==ad.id).slice(0,4);
+    const similar = this.state.ads.filter(a=>this.isPublicAd(a) && a.category===ad.category && a.id!==ad.id).slice(0,4);
+    const archiveBannerHtml = expired ? `
+      <div class="archive-banner">
+        <span>📦 <b>Annonce archivée (+60 jours)</b> — Elle est masquée du public jusqu'à son renouvellement.</span>
+        <button class="btn-primary" onclick="App.renewAd('${ad.id}', ${isAdm && !isOwner ? 'true' : 'false'})">🔄 Renouveler (+60 jours)</button>
+      </div>` : '';
 
     document.getElementById('app').innerHTML = `
       <div style="font-size:12.5px;color:var(--text-muted);margin:16px 0 4px;">
@@ -1738,6 +2049,7 @@ const App = {
         <a onclick="App.filterAndGo('${ad.category}')" style="cursor:pointer;">${cat?cat.name:''}</a> ›
         <span>${this.escapeHtml(ad.title)}</span>
       </div>
+      ${archiveBannerHtml}
       <div class="detail-layout">
         <div>
           <div class="gallery-main" id="galleryMain" onclick="App.openLightbox('${ad.id}', 0)">
@@ -2008,12 +2320,12 @@ const App = {
   /* Les 5 articles supplémentaires du Pack Prospection : les annonces les plus vues de la plateforme (hors celles du vendeur) */
   vitrineBonusAds(userId){
     return this.state.ads
-      .filter(a=>a.status==='Validee' && a.sellerId!==userId)
+      .filter(a=>this.isPublicAd(a) && a.sellerId!==userId)
       .sort((a,b)=>(b.views||0)-(a.views||0))
       .slice(0,5);
   },
   sellerValidAds(userId){
-    return this.state.ads.filter(a=>a.sellerId===userId && a.status==='Validee');
+    return this.state.ads.filter(a=>a.sellerId===userId && this.isPublicAd(a));
   },
   openVitrineSpace(){
     this.requireAuth(()=>this.go('account','annonceur'));
@@ -3158,6 +3470,7 @@ const App = {
               this.state.ads.unshift(savedAd);
               this.state.postDraft = null;
               if(savedAd.status === 'Validee'){
+                this.checkSearchAlerts(true);
                 this.toast('🎉 Annonce vérifiée et publiée immédiatement en ligne !');
               } else if(moderation && moderation.apiError){
                 this.toast(`Annonce enregistrée en attente — Erreur API Gemini : ${moderation.apiError}`);
@@ -3267,23 +3580,33 @@ const App = {
 
     let body = '';
     if(tab==='annonces'){
-      body = myAds.length ? myAds.map(ad=>`
+      body = myAds.length ? myAds.map(ad=>{
+        const expired = this.isAdExpired(ad);
+        const daysLeft = this.adDaysLeft(ad);
+        const pillClass = expired ? 'Archivee' : ad.status;
+        const pillText = expired ? '📦 Archivée (+60j)' : this.statusLabel(ad.status);
+        const ageInfo = ad.status === 'Validee'
+          ? (expired ? ' · masquée du public' : ` · expire dans ${daysLeft} j`)
+          : '';
+        return `
         <div class="my-ad-row">
           <img src="${ad.photos[0]}">
           <div class="info">
             <h4>${this.escapeHtml(ad.title)}</h4>
-            <div class="meta">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · ${this.timeAgo(ad.createdAt)} · 👁️ ${ad.views} vues</div>
-            <span class="status-pill ${ad.status}">${this.statusLabel(ad.status)}</span>
+            <div class="meta">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · ${this.timeAgo(ad.createdAt)} · 👁️ ${ad.views} vues${ageInfo}</div>
+            <span class="status-pill ${pillClass}">${pillText}</span>
             ${ad.badges.map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin-left:4px;">${b}</span>`).join('')}
             ${ad.status==='Refusee' && ad.refusalReason ? `<div class="hint" style="color:var(--urgent);margin-top:4px;">${this.escapeHtml(ad.refusalReason)}</div>`:''}
           </div>
           <div class="my-ad-actions">
+            ${(expired || (ad.status==='Validee' && daysLeft <= 10)) ? `<button class="btn-outline-green" onclick="App.renewAd('${ad.id}', false)">🔄 Renouveler</button>` : ''}
             <button onclick="App.go('ad','${ad.id}')">👁️ Voir</button>
             <button onclick="App.shareAd('${ad.id}')">↗ Partager</button>
             <button onclick="App.openBoostModal('${ad.id}')">🚀 Booster</button>
             <button class="btn-outline-danger" onclick="App.deleteAd('${ad.id}')">🗑️ Supprimer</button>
           </div>
-        </div>`).join('') : `<div class="empty-state"><div class="emoji">📦</div><p>Vous n'avez pas encore publié d'annonce.</p></div>`;
+        </div>`;
+      }).join('') : `<div class="empty-state"><div class="emoji">📦</div><p>Vous n'avez pas encore publié d'annonce.</p></div>`;
     } else if(tab==='parametres'){
       body = `
         <div class="detail-card">
@@ -3832,7 +4155,9 @@ const App = {
   updateNotifBadge(){
     const el = document.getElementById('notifCount');
     if(!el) return;
-    const unread = this.state.notifs.filter(n=>!n.read).length;
+    const unreadNotifs = this.state.notifs.filter(n=>!n.read).length;
+    const unreadAlerts = (this.state.searchAlertNotifs || []).filter(n=>!n.read).length;
+    const unread = unreadNotifs + unreadAlerts;
     el.textContent = unread > 99 ? '99+' : String(unread);
     el.classList.toggle('hidden', unread===0);
     const cb = document.getElementById('chatBadge');
@@ -3852,42 +4177,72 @@ const App = {
     return t.toLocaleDateString('fr-FR', { day:'numeric', month:'short' }) + ' · ' + hhmm;
   },
   openNotifPanel(){
-    if(!this.state.currentUser){
-      this.openModal(`<button class="modal-close" onclick="App.closeModal()">✕</button>
-        <h3>🔔 Notifications</h3>
-        <div class="notif-empty"><div class="emoji">🔕</div><p>Connectez-vous pour recevoir vos notifications de contact en temps réel.</p>
-        <button class="btn-primary" onclick="App.closeModal(); App.openLoginModal(()=>{ App.openNotifPanel(); })">Se connecter</button></div>`);
-      return;
-    }
-    const list = this.state.notifs;
+    const list = this.state.currentUser ? this.state.notifs : [];
+    const alertNotifs = this.state.searchAlertNotifs || [];
+    const savedAlerts = this.state.searchAlerts || [];
     const canAsk = ('Notification' in window) && Notification.permission!=='granted';
+
+    const alertNotifsHtml = alertNotifs.map(n => `
+      <div class="notif-item ${n.read?'':'unread'}" onclick="App.openSearchAlertAd('${n.id}','${n.adId}')">
+        <div class="notif-ico ico-alert">🔔</div>
+        <div class="notif-txt">
+          <div class="notif-title">Nouvelle annonce · ${this.escapeHtml(n.alertLabel)}</div>
+          <div class="notif-sub">${this.escapeHtml(n.adTitle)}</div>
+          <div class="notif-msg">${n.adGratuit?'Gratuit':this.fmtPrice(n.adPrice)}${n.adLoc?' · 📍 '+this.escapeHtml(n.adLoc):''}</div>
+          <div class="notif-time">${this.notifTime(n.ts)}</div>
+        </div>
+        ${n.read?'':'<span class="notif-dot"></span>'}
+      </div>`).join('');
+
+    const msgNotifsHtml = list.map(n=>{
+      const label = n.kind==='contact'
+        ? `${this.escapeHtml(n.fromName)} s'intéresse à votre annonce`
+        : `${this.escapeHtml(n.fromName)} vous a écrit`;
+      return `<div class="notif-item ${n.read?'':'unread'}" onclick="App.openNotifTarget('${n.convId}')">
+        <div class="notif-ico ${n.kind==='contact'?'ico-contact':'ico-msg'}">${n.kind==='contact'?'🛎️':'💬'}</div>
+        <div class="notif-txt">
+          <div class="notif-title">${label}</div>
+          <div class="notif-sub">${this.escapeHtml(n.adTitle)}</div>
+          ${n.text?`<div class="notif-msg">« ${this.escapeHtml(n.text)} »</div>`:''}
+          <div class="notif-time">${this.notifTime(n.ts)}</div>
+        </div>
+        ${n.read?'':'<span class="notif-dot"></span>'}
+      </div>`;
+    }).join('');
+
+    const hasNotifs = Boolean(alertNotifs.length || list.length);
+    const savedAlertsHtml = savedAlerts.length ? `
+      <div class="saved-alerts-box">
+        <h4>📌 Mes alertes de recherche (${savedAlerts.length})</h4>
+        ${savedAlerts.map(a => `
+          <div class="saved-alert-item">
+            <div class="saved-alert-info">
+              <b title="${this.escapeHtml(a.label)}">${this.escapeHtml(a.label)}</b>
+              <span>Créée ${this.timeAgo(a.createdAt)}</span>
+            </div>
+            <div class="saved-alert-actions">
+              <button type="button" onclick="App.openSavedSearchAlert('${a.id}')">Voir</button>
+              <button type="button" class="sa-del" title="Supprimer cette alerte" onclick="App.deleteSearchAlert('${a.id}')">✕</button>
+            </div>
+          </div>`).join('')}
+      </div>` : '';
+
     this.openModal(`
       <button class="modal-close" onclick="App.closeModal()">✕</button>
-      <h3>🔔 Notifications</h3>
+      <h3>🔔 Alertes & notifications</h3>
       ${canAsk ? `<button class="notif-enable-btn" onclick="App.askPushPermission()">📲 Activer les notifications push sur cet appareil</button>` : ''}
-      ${list.length ? `
+      ${hasNotifs ? `
         <div class="notif-list">
-          ${list.map(n=>{
-            const label = n.kind==='contact'
-              ? `${this.escapeHtml(n.fromName)} s'intéresse à votre annonce`
-              : `${this.escapeHtml(n.fromName)} vous a écrit`;
-            return `<div class="notif-item ${n.read?'':'unread'}" onclick="App.openNotifTarget('${n.convId}')">
-              <div class="notif-ico ${n.kind==='contact'?'ico-contact':'ico-msg'}">${n.kind==='contact'?'🛎️':'💬'}</div>
-              <div class="notif-txt">
-                <div class="notif-title">${label}</div>
-                <div class="notif-sub">${this.escapeHtml(n.adTitle)}</div>
-                ${n.text?`<div class="notif-msg">« ${this.escapeHtml(n.text)} »</div>`:''}
-                <div class="notif-time">${this.notifTime(n.ts)}</div>
-              </div>
-              ${n.read?'':'<span class="notif-dot"></span>'}
-            </div>`;
-          }).join('')}
+          ${alertNotifsHtml}
+          ${msgNotifsHtml}
         </div>
         <div class="notif-actions">
-          <button class="btn-secondary" onclick="App.markAllNotifsRead(); App.openNotifPanel();">✓ Tout marquer comme lu</button>
-          <button class="btn-secondary" onclick="App.closeModal(); App.go('chat')">💬 Ouvrir la messagerie</button>
+          <button class="btn-secondary" onclick="App.markAllNotifsRead(); App.markAllSearchAlertsRead(); App.openNotifPanel();">✓ Tout marquer comme lu</button>
+          ${this.state.currentUser ? `<button class="btn-secondary" onclick="App.closeModal(); App.go('chat')">💬 Ouvrir la messagerie</button>` : ''}
         </div>`
-      : `<div class="notif-empty"><div class="emoji">🔕</div><p>Aucune notification pour le moment.<br>Vous serez alerté dès qu'un client prendra contact avec vous.</p></div>`}
+      : `<div class="notif-empty"><div class="emoji">🔕</div><p>Aucune alerte pour le moment.<br>Cliquez sur « Créer une alerte pour cette recherche » sur la page des annonces pour être prévenu des nouveautés.</p></div>`}
+      ${savedAlertsHtml}
+      ${!this.state.currentUser ? `<div style="margin-top:14px;text-align:center;"><button class="btn-primary" onclick="App.closeModal(); App.openLoginModal(()=>{ App.openNotifPanel(); })">Se connecter pour vos messages vendeurs</button></div>` : ''}
     `);
   },
 
@@ -3927,7 +4282,7 @@ const App = {
 
     let content = '';
     if(tab==='overview'){
-      const byCat = CATEGORIES.map(c=>({name:c.name, icon:c.icon, count: ads.filter(a=>a.category===c.id && a.status==='Validee').length}));
+      const byCat = CATEGORIES.map(c=>({name:c.name, icon:c.icon, count: ads.filter(a=>a.category===c.id && this.isPublicAd(a)).length}));
       const maxCount = Math.max(1, ...byCat.map(c=>c.count));
       const recentUsers = [...users].slice(-5).reverse();
       content = `
@@ -4212,10 +4567,16 @@ const App = {
     const counts = {
       all: adsList.length,
       En_attente: adsList.filter(a=>a.status==='En_attente').length,
-      Validee: adsList.filter(a=>a.status==='Validee').length,
+      Validee: adsList.filter(a=>this.isPublicAd(a)).length,
+      Archivee: adsList.filter(a=>this.isAdExpired(a)).length,
       Refusee: adsList.filter(a=>a.status==='Refusee').length
     };
-    const ads = [...adsList].sort((a,b)=>b.createdAt-a.createdAt).filter(a=> filter==='all' ? true : a.status===filter);
+    const ads = [...adsList].sort((a,b)=>b.createdAt-a.createdAt).filter(a=>{
+      if(filter==='all') return true;
+      if(filter==='Archivee') return this.isAdExpired(a);
+      if(filter==='Validee') return this.isPublicAd(a);
+      return a.status===filter;
+    });
     const admErr = this.state.adminAdsError;
     const admErrHtml = admErr ? `
       <div id="adminAdsError" role="alert" style="background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:0 0 12px;font-size:13px;line-height:1.45;word-break:break-word;">
@@ -4233,7 +4594,8 @@ const App = {
       <div class="adm-filter-row">
         <button class="adm-filter ${filter==='all'?'active':''}" onclick="App.setAdFilter('all')">Toutes (${counts.all})</button>
         <button class="adm-filter ${filter==='En_attente'?'active':''}" onclick="App.setAdFilter('En_attente')">⏳ En attente (${counts.En_attente})</button>
-        <button class="adm-filter ${filter==='Validee'?'active':''}" onclick="App.setAdFilter('Validee')">✅ Validées (${counts.Validee})</button>
+        <button class="adm-filter ${filter==='Validee'?'active':''}" onclick="App.setAdFilter('Validee')">✅ En ligne (${counts.Validee})</button>
+        <button class="adm-filter ${filter==='Archivee'?'active':''}" onclick="App.setAdFilter('Archivee')">📦 Archivées +60j (${counts.Archivee})</button>
         <button class="adm-filter ${filter==='Refusee'?'active':''}" onclick="App.setAdFilter('Refusee')">❌ Refusées (${counts.Refusee})</button>
       </div>
       ${ads.length ? `
@@ -4243,14 +4605,18 @@ const App = {
           ${ads.map(ad=>{
             const seller = this.userById(ad.sellerId);
             const thumb = (ad.photos && ad.photos[0]) ? ad.photos[0] : ph(ad.title || 'Annonce', '120');
+            const expired = this.isAdExpired(ad);
+            const pillClass = expired ? 'Archivee' : ad.status;
+            const pillText = expired ? '📦 Archivée (+60j)' : this.statusLabel(ad.status);
             return `<tr>
               <td><img src="${thumb}"></td>
               <td>${this.escapeHtml(ad.title)}<br><span style="color:var(--text-muted);font-size:11.5px;">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · 📍 ${this.escapeHtml(ad.ville||ad.region)}</span></td>
               <td>${seller?this.escapeHtml(seller.name):'—'}</td>
-              <td><span class="status-pill ${ad.status}">${this.statusLabel(ad.status)}</span></td>
+              <td><span class="status-pill ${pillClass}">${pillText}</span></td>
               <td>${(ad.badges||[]).map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
               <td><div class="mod-actions">
                 <button onclick="App.go('ad','${ad.id}')">Voir</button>
+                ${expired ? `<button class="approve" onclick="App.renewAd('${ad.id}', true)">🔄 Renouveler</button>` : ''}
                 ${ad.status!=='Validee'?`<button class="approve" onclick="App.moderateAd('${ad.id}','Validee',null,this)">Approuver</button>`:''}
                 ${ad.status!=='Refusee'?`<button class="reject" onclick="App.promptRefuse('${ad.id}',this)">Refuser</button>`:''}
                 <button class="badge-btn" onclick="App.toggleAdBadge('${ad.id}','premium')">Premium</button>
@@ -4314,7 +4680,8 @@ const App = {
     this.renderAdmin('annonces');
   },
   statsManagementHTML(ads, users){
-    const validees = ads.filter(a=>a.status==='Validee');
+    const validees = ads.filter(a=>this.isPublicAd(a));
+    const archiveesCount = ads.filter(a=>this.isAdExpired(a)).length;
     const vuesTotal = ads.reduce((s,a)=>s+(a.views||0),0);
     const prixMoyen = validees.length ? Math.round(validees.reduce((s,a)=>s+a.price,0)/validees.length) : 0;
     const premiumCount = ads.filter(a=>a.badges.includes('premium')).length;
@@ -4322,7 +4689,12 @@ const App = {
     const topAds = [...ads].sort((a,b)=>(b.views||0)-(a.views||0)).slice(0,5);
     const regions = [...new Set(ads.map(a=>a.region))].map(r=>({r, count: ads.filter(a=>a.region===r).length})).sort((a,b)=>b.count-a.count);
     const maxRegion = Math.max(1,...regions.map(x=>x.count));
-    const statusRows = [['Validee','✅ Validées'],['En_attente','⏳ En attente'],['Refusee','❌ Refusées']].map(([s,l])=>({s,l,count: ads.filter(a=>a.status===s).length}));
+    const statusRows = [
+      {s:'Validee', l:'✅ En ligne', count: validees.length},
+      {s:'Archivee', l:'📦 Archivées +60j', count: archiveesCount},
+      {s:'En_attente', l:'⏳ En attente', count: ads.filter(a=>a.status==='En_attente').length},
+      {s:'Refusee', l:'❌ Refusées', count: ads.filter(a=>a.status==='Refusee').length}
+    ];
     const maxStatus = Math.max(1,...statusRows.map(x=>x.count));
     const pros = users.filter(u=>u.type==='pro').length;
     const parts = users.filter(u=>u.type==='particulier').length;
@@ -4534,6 +4906,7 @@ const App = {
       if(status==='Refusee') ad.refusalReason = nextReason;
       else delete ad.refusalReason;
     }
+    if(status==='Validee') this.checkSearchAlerts(true);
     const msg = status==='Validee'
       ? '✅ Annonce approuvée et publiée en ligne.'
       : (status==='Refusee' ? '❌ Annonce refusée.' : `Annonce ${this.statusLabel(status).toLowerCase()}.`);
@@ -6907,7 +7280,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
     return `${Number(ad.price).toLocaleString('fr-FR')} FCFA`;
   },
   findRelevantApprovedAds(query, limit = 12){
-    const validAds = (this.state.ads || []).filter(a => a && a.status === 'Validee');
+    const validAds = (this.state.ads || []).filter(a => this.isPublicAd(a));
     if(!validAds.length) return { total: 0, matched: false, items: [] };
     const stopWords = new Set(['je','tu','il','elle','nous','vous','ils','un','une','des','le','la','les','de','du','d','et','ou','en','au','aux','sur','pour','par','avec','dans','mon','ma','mes','ton','ta','tes','que','qui','quoi','est','sont','avoir','veux','cherche','recherche','trouver','annonce','annonces','airbubess','bonjour','salut','bonsoir','merci','svp','plait','please','find','looking','for','the','and','want','need']);
     const tokens = this.aiNormalizeText(query)
@@ -6977,7 +7350,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
   aiOpenAd(adId){
     const safeId = String(adId || '').trim();
     if(!safeId) return;
-    const found = (this.state.ads || []).find(a => a && a.id === safeId && a.status === 'Validee');
+    const found = (this.state.ads || []).find(a => a && a.id === safeId && this.isPublicAd(a));
     if(!found){
       this.toast("Cette annonce n'est plus disponible.");
       return;
@@ -7163,7 +7536,7 @@ Vous représentez une marque, une banque, un service de livraison ou une entrepr
   aiRender(){
     const wrap = document.getElementById('aiMsgs');
     if(!wrap) return;
-    const validIds = new Set((this.state.ads || []).filter(a => a && a.status === 'Validee').map(a => String(a.id)));
+    const validIds = new Set((this.state.ads || []).filter(a => this.isPublicAd(a)).map(a => String(a.id)));
     const fmt = t => {
       const buttons = [];
       let safe = this.escapeHtml(t);
