@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://airbubess.vercel.app/sitemap.xml
