@@ -5662,7 +5662,8 @@ const App = {
       const cur = document.querySelector('header.site-header .logo img');
       if(cur && cur.src) this.state.defaultLogoSrc = cur.src;
     }
-    const name = s.logoName || 'Airbubess';
+    const rawName = String(s.logoName || 'Airbubess').trim();
+    const name = /^airbubess\s+s[ée]n[ée]gal$/i.test(rawName) ? 'Airbubess' : rawName;
     const logoSrc = s.logoImg || this.state.defaultLogoSrc || '/logo.png';
     // En-tête : logo image + nom du site
     document.querySelectorAll('header.site-header .logo').forEach(a=>{
@@ -5675,7 +5676,7 @@ const App = {
     document.querySelectorAll('.ai-fab-logo, .ai-logo').forEach(img=>{ img.src = logoSrc; });
     const aiBrand = document.querySelector('.ai-brand');
     if(aiBrand) aiBrand.textContent = name;
-    document.title = name + ' — Petites annonces au Sénégal';
+    document.title = name + ' | Petites annonces gratuites au Sénégal';
     // Pied de page : marque, à propos, contact, copyright
     const fb = document.getElementById('footerBrand');
     if(fb) fb.textContent = name;
