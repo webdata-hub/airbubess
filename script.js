@@ -2478,7 +2478,7 @@ const App = {
     this.renderLoginModal();
   },
   renderLoginModal(){
-    if(this.state.supabaseEnabled){
+    if(this.state.supabaseEnabled || (this.state.authMode === 'forgot' && this.isDirectSupabaseReady())){
       const mode = this.state.authMode || 'login';
       if(mode === 'forgot'){
         const prefill = this.escapeHtml(this.state.forgotEmail || '');
@@ -2568,6 +2568,7 @@ const App = {
   openForgotPassword(){
     const typed = (document.getElementById('sbAuthEmail')?.value || '').trim();
     if(typed) this.state.forgotEmail = typed;
+    if(this.isDirectSupabaseReady()) this.state.supabaseEnabled = true;
     this.state.authMode = 'forgot';
     this.renderLoginModal();
   },
@@ -2624,7 +2625,8 @@ const App = {
     const rawSearch = (window.location.search || '').replace(/^\?/, '');
     return /(?:^|&)type=recovery(?:&|$)/.test(rawHash)
       || /(?:^|&)type=recovery(?:&|$)/.test(rawSearch)
-      || (/(?:^|&)error_code=otp_expired(?:&|$)/.test(rawHash));
+      || /(?:^|&)error_code=otp_expired(?:&|$)/.test(rawHash)
+      || /(?:^|&)error_code=otp_expired(?:&|$)/.test(rawSearch);
   },
   checkAuthRecoveryCallback(){
     try{
@@ -2651,9 +2653,9 @@ const App = {
       const tokenHash = searchParams.get('token_hash') || hashParams.get('token_hash') || '';
 
       // Cas 1 : flux implicite standard Supabase Auth (#access_token=...&type=recovery)
-      if(hashType === 'recovery' && accessToken){
+      if((hashType === 'recovery' || queryType === 'recovery') && accessToken){
         this.state.recoveryToken = accessToken;
-        try{ history.replaceState(null, '', window.location.pathname + window.location.search); }catch(_){}
+        try{ history.replaceState(null, '', window.location.pathname); }catch(_){}
         this.route();
         setTimeout(()=>this.openPasswordRecoveryModal(), 120);
         return true;
@@ -2694,8 +2696,8 @@ const App = {
   openPasswordRecoveryModal(){
     this.openModal(`
       <button class="modal-close" onclick="App.closeModal()">✕</button>
-      <h3>Nouveau mot de passe</h3>
-      <p class="sub">Choisissez votre nouveau mot de passe (minimum 6 caractères) pour sécuriser votre compte Airbubess.</p>
+      <h3>Choisir un nouveau mot de passe</h3>
+      <p class="sub">Saisissez votre nouveau mot de passe (minimum 6 caractères) pour sécuriser votre compte Airbubess.</p>
       <div class="form-row">
         <label for="sbRecoveryNewPass">Nouveau mot de passe</label>
         <div class="adm-pass-wrap">
@@ -2704,16 +2706,19 @@ const App = {
         </div>
       </div>
       <div id="sbRecoveryErr" class="adm-err" style="display:none;"></div>
-      <button class="btn-primary" id="sbRecoveryBtn" style="width:100%;" onclick="App.submitNewPassword()">Enregistrer le nouveau mot de passe</button>
+      <div id="sbRecoveryOk" class="auth-success" style="display:none;"></div>
+      <button class="btn-primary" id="sbRecoveryBtn" style="width:100%;" onclick="App.submitNewPassword()">Enregistrer</button>
     `);
     setTimeout(()=>{ document.getElementById('sbRecoveryNewPass')?.focus(); }, 60);
   },
   async submitNewPassword(){
     const newPassword = document.getElementById('sbRecoveryNewPass')?.value || '';
     const err = document.getElementById('sbRecoveryErr');
+    const ok = document.getElementById('sbRecoveryOk');
     const btn = document.getElementById('sbRecoveryBtn');
     if(!err || !btn) return;
     err.style.display = 'none';
+    if(ok) ok.style.display = 'none';
     if(newPassword.length < 6){
       err.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
       err.style.display = 'block';
@@ -2727,6 +2732,7 @@ const App = {
     }
     btn.disabled = true;
     btn.textContent = '⏳ Enregistrement…';
+    let succeeded = false;
     try{
       const res = await this.sbAuthFetch('/user', {
         method: 'PUT',
@@ -2746,6 +2752,7 @@ const App = {
         err.style.display = 'block';
         return;
       }
+      succeeded = true;
       this.state.recoveryToken = null;
       this.state.authMode = 'login';
       // Connecte automatiquement l'utilisateur avec son profil mis à jour si disponible
@@ -2770,14 +2777,21 @@ const App = {
           }
         }catch(_){}
       }
-      this.closeModal();
+      if(ok){
+        ok.textContent = '✅ Votre mot de passe a été mis à jour avec succès !';
+        ok.style.display = 'block';
+      }
+      btn.textContent = 'Enregistré ✓';
       this.toast('✅ Votre mot de passe a été mis à jour avec succès !', 5000);
+      setTimeout(()=>this.closeModal(), 1200);
     }catch(_){
       err.textContent = 'Erreur réseau. Vérifiez votre connexion internet et réessayez.';
       err.style.display = 'block';
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Enregistrer le nouveau mot de passe';
+      if(!succeeded){
+        btn.disabled = false;
+        btn.textContent = 'Enregistrer';
+      }
     }
   },
   async submitSupabaseAuth(){
