@@ -1445,4 +1445,41 @@ body.ai-open .toast-wrap{bottom:auto;top:96px;}
   }
 }
 
+/* ============ RÉCUPÉRATION DE MOT DE PASSE ============ */
+.auth-forgot-row{
+  display:flex;
+  justify-content:flex-end;
+  margin:-8px 0 14px;
+}
+.auth-forgot-link{
+  background:none;
+  border:none;
+  padding:2px 0;
+  color:var(--secondary);
+  font-size:12.5px;
+  font-weight:700;
+  cursor:pointer;
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+.auth-forgot-link:hover{
+  color:#006FB3;
+}
+.auth-back-row{
+  display:flex;
+  justify-content:center;
+  margin-top:12px;
+}
+.auth-success{
+  background:#F0FDF4;
+  border:1px solid #86EFAC;
+  color:#166534;
+  border-radius:10px;
+  padding:10px 12px;
+  font-size:13px;
+  line-height:1.5;
+  margin:12px 0;
+}
+
+
 

@@ -298,6 +298,7 @@ const App = {
     searchAlerts: [],  // alertes de recherche sauvegardées localement
     searchAlertNotifs: [], // nouvelles annonces correspondant aux alertes
     pendingChatId: null, // conversation à ouvrir après connexion (clic sur notification)
+    recoveryToken: null, // jeton Supabase Auth temporaire (type=recovery)
     banners: null,       // bannières partenaires/sponsors chargées depuis le serveur (gérables dans l'admin)
     bnEditorId: null,    // bannière en cours d'édition dans l'admin (null = création)
     bnImgDraft: null,    // image (dataURL) en attente d'enregistrement dans l'éditeur de bannière
@@ -343,7 +344,13 @@ const App = {
     this.loadSiteSettings();
     document.getElementById('searchInput').addEventListener('keydown', e=>{ if(e.key==='Enter') this.doHeaderSearch(); });
     document.getElementById('hamburgerBtn').addEventListener('click', ()=>this.openMobileMenu());
-    window.addEventListener('hashchange', ()=>this.route());
+    window.addEventListener('hashchange', ()=>{
+      if(this.hasRecoveryHashOrQuery()){
+        this.checkAuthRecoveryCallback();
+        return;
+      }
+      this.route();
+    });
     // Porte dérobée administrateur : Ctrl + Alt + A (ou Cmd + Alt + A sur Mac).
     // Aucun bouton, aucun lien, aucun indice visible sur le site public.
     document.addEventListener('keydown', e=>{
@@ -352,7 +359,8 @@ const App = {
         this.openAdminAccess();
       }
     });
-    this.route();
+    const isRecoveryRedirect = this.checkAuthRecoveryCallback();
+    if(!isRecoveryRedirect) this.route();
     this.loadSearchAlerts();
     this.loadBackendBootstrap();
     this.initNotificationSystem();
@@ -2466,11 +2474,32 @@ const App = {
   },
   openLoginModal(onSuccess){
     this.state.otp = { method:'phone', contact:'', code:'', onSuccess: onSuccess||null };
+    if(this.state.authMode === 'forgot') this.state.authMode = 'login';
     this.renderLoginModal();
   },
   renderLoginModal(){
     if(this.state.supabaseEnabled){
       const mode = this.state.authMode || 'login';
+      if(mode === 'forgot'){
+        const prefill = this.escapeHtml(this.state.forgotEmail || '');
+        this.openModal(`
+          <button class="modal-close" onclick="App.closeModal()">✕</button>
+          <h3>Mot de passe oublié</h3>
+          <p class="sub">Saisissez l'adresse email associée à votre compte pour recevoir un lien de réinitialisation.</p>
+          <div class="form-row">
+            <label for="sbForgotEmail">Adresse email</label>
+            <input type="email" id="sbForgotEmail" value="${prefill}" placeholder="vous@exemple.com" onkeydown="if(event.key==='Enter')App.submitPasswordReset()">
+          </div>
+          <div id="sbForgotErr" class="adm-err" style="display:none;"></div>
+          <div id="sbForgotOk" class="auth-success" style="display:none;"></div>
+          <button class="btn-primary" id="sbForgotBtn" style="width:100%;" onclick="App.submitPasswordReset()">Envoyer le lien de réinitialisation</button>
+          <div class="auth-back-row">
+            <button type="button" class="auth-forgot-link" onclick="App.setSupabaseAuthMode('login')">← Retour à la connexion</button>
+          </div>
+        `);
+        setTimeout(()=>{ document.getElementById('sbForgotEmail')?.focus(); }, 60);
+        return;
+      }
       this.openModal(`
         <button class="modal-close" onclick="App.closeModal()">✕</button>
         <h3>${mode==='signup' ? 'Créer un compte' : 'Se connecter'}</h3>
@@ -2503,6 +2532,7 @@ const App = {
           <label>Mot de passe</label>
           <input type="password" id="sbAuthPass" placeholder="Minimum 6 caractères" onkeydown="if(event.key==='Enter')App.submitSupabaseAuth()">
         </div>
+        ${mode==='login' ? `<div class="auth-forgot-row"><button type="button" class="auth-forgot-link" onclick="App.openForgotPassword()">Mot de passe oublié ?</button></div>` : ''}
         <div id="sbAuthErr" class="adm-err" style="display:none;"></div>
         <button class="btn-primary" id="sbAuthBtn" style="width:100%;" onclick="App.submitSupabaseAuth()">${mode==='signup' ? "S'inscrire" : 'Se connecter'}</button>
       `);
@@ -2534,6 +2564,221 @@ const App = {
   setSupabaseAuthMode(mode){
     this.state.authMode = mode;
     this.renderLoginModal();
+  },
+  openForgotPassword(){
+    const typed = (document.getElementById('sbAuthEmail')?.value || '').trim();
+    if(typed) this.state.forgotEmail = typed;
+    this.state.authMode = 'forgot';
+    this.renderLoginModal();
+  },
+  async submitPasswordReset(){
+    const email = (document.getElementById('sbForgotEmail')?.value || '').trim();
+    const err = document.getElementById('sbForgotErr');
+    const ok = document.getElementById('sbForgotOk');
+    const btn = document.getElementById('sbForgotBtn');
+    if(!err || !ok || !btn) return;
+    err.style.display = 'none';
+    ok.style.display = 'none';
+    if(!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+      err.textContent = 'Veuillez saisir une adresse email valide.';
+      err.style.display = 'block';
+      return;
+    }
+    this.state.forgotEmail = email;
+    if(!this.isDirectSupabaseReady()){
+      err.textContent = 'Supabase Auth n’est pas encore configuré sur cet hébergement.';
+      err.style.display = 'block';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '⏳ Envoi en cours…';
+    try{
+      const redirectTo = 'https://airbubess.vercel.app';
+      const res = await this.sbAuthFetch('/recover?redirect_to=' + encodeURIComponent(redirectTo), {
+        method: 'POST',
+        body: JSON.stringify({ email })
+      });
+      if(!res.ok){
+        const rawMsg = String(res.data?.error_description || res.data?.msg || res.data?.message || res.data?.error || '').toLowerCase();
+        if(res.status === 429 || rawMsg.includes('rate limit')){
+          err.textContent = 'Trop de demandes. Patientez quelques instants avant de réessayer.';
+        } else {
+          err.textContent = res.data?.msg || res.data?.error_description || res.data?.message || "Impossible d'envoyer l'email de réinitialisation.";
+        }
+        err.style.display = 'block';
+        return;
+      }
+      ok.textContent = "Un email de réinitialisation vient d'être envoyé. Vérifiez votre boîte de réception ou vos spams.";
+      ok.style.display = 'block';
+      this.toast("✉️ Un email de réinitialisation vient d'être envoyé.");
+    }catch(_){
+      err.textContent = 'Erreur réseau. Vérifiez votre connexion internet et réessayez.';
+      err.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Envoyer le lien de réinitialisation';
+    }
+  },
+  hasRecoveryHashOrQuery(){
+    const rawHash = (window.location.hash || '').replace(/^#/, '');
+    const rawSearch = (window.location.search || '').replace(/^\?/, '');
+    return /(?:^|&)type=recovery(?:&|$)/.test(rawHash)
+      || /(?:^|&)type=recovery(?:&|$)/.test(rawSearch)
+      || (/(?:^|&)error_code=otp_expired(?:&|$)/.test(rawHash));
+  },
+  checkAuthRecoveryCallback(){
+    try{
+      const rawHash = (window.location.hash || '').replace(/^#/, '');
+      const rawSearch = (window.location.search || '').replace(/^\?/, '');
+      const hashParams = new URLSearchParams(rawHash);
+      const searchParams = new URLSearchParams(rawSearch);
+
+      const errCode = hashParams.get('error_code') || searchParams.get('error_code') || '';
+      const errDesc = hashParams.get('error_description') || searchParams.get('error_description') || '';
+      if(errCode === 'otp_expired' || (errDesc && errDesc.toLowerCase().includes('expired'))){
+        try{ history.replaceState(null, '', window.location.pathname); }catch(_){}
+        this.route();
+        setTimeout(()=>{
+          this.toast('⚠️ Ce lien de réinitialisation a expiré ou est invalide. Demandez-en un nouveau.', 5500);
+          this.openForgotPassword();
+        }, 180);
+        return true;
+      }
+
+      const hashType = hashParams.get('type') || '';
+      const queryType = searchParams.get('type') || '';
+      const accessToken = hashParams.get('access_token') || searchParams.get('access_token') || '';
+      const tokenHash = searchParams.get('token_hash') || hashParams.get('token_hash') || '';
+
+      // Cas 1 : flux implicite standard Supabase Auth (#access_token=...&type=recovery)
+      if(hashType === 'recovery' && accessToken){
+        this.state.recoveryToken = accessToken;
+        try{ history.replaceState(null, '', window.location.pathname + window.location.search); }catch(_){}
+        this.route();
+        setTimeout(()=>this.openPasswordRecoveryModal(), 120);
+        return true;
+      }
+
+      // Cas 2 : flux token_hash (?type=recovery&token_hash=...)
+      if((queryType === 'recovery' || hashType === 'recovery') && tokenHash && this.isDirectSupabaseReady()){
+        try{ history.replaceState(null, '', window.location.pathname); }catch(_){}
+        this.route();
+        (async ()=>{
+          try{
+            const res = await this.sbAuthFetch('/verify', {
+              method: 'POST',
+              body: JSON.stringify({ type: 'recovery', token_hash: tokenHash })
+            });
+            const verifiedToken = res.data?.access_token || res.data?.session?.access_token || null;
+            if(res.ok && verifiedToken){
+              this.state.recoveryToken = verifiedToken;
+              this.openPasswordRecoveryModal();
+            } else {
+              this.toast('⚠️ Lien de réinitialisation expiré ou invalide. Demandez-en un nouveau.', 5500);
+              this.openForgotPassword();
+            }
+          }catch(_){
+            this.toast('⚠️ Impossible de vérifier le lien de réinitialisation.', 5000);
+          }
+        })();
+        return true;
+      }
+    }catch(_){}
+    return false;
+  },
+  toggleRecoveryPassVisibility(){
+    const inp = document.getElementById('sbRecoveryNewPass');
+    if(!inp) return;
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  },
+  openPasswordRecoveryModal(){
+    this.openModal(`
+      <button class="modal-close" onclick="App.closeModal()">✕</button>
+      <h3>Nouveau mot de passe</h3>
+      <p class="sub">Choisissez votre nouveau mot de passe (minimum 6 caractères) pour sécuriser votre compte Airbubess.</p>
+      <div class="form-row">
+        <label for="sbRecoveryNewPass">Nouveau mot de passe</label>
+        <div class="adm-pass-wrap">
+          <input type="password" id="sbRecoveryNewPass" placeholder="Minimum 6 caractères" minlength="6" onkeydown="if(event.key==='Enter')App.submitNewPassword()">
+          <button type="button" class="adm-eye" title="Afficher / masquer" onclick="App.toggleRecoveryPassVisibility()">👁️</button>
+        </div>
+      </div>
+      <div id="sbRecoveryErr" class="adm-err" style="display:none;"></div>
+      <button class="btn-primary" id="sbRecoveryBtn" style="width:100%;" onclick="App.submitNewPassword()">Enregistrer le nouveau mot de passe</button>
+    `);
+    setTimeout(()=>{ document.getElementById('sbRecoveryNewPass')?.focus(); }, 60);
+  },
+  async submitNewPassword(){
+    const newPassword = document.getElementById('sbRecoveryNewPass')?.value || '';
+    const err = document.getElementById('sbRecoveryErr');
+    const btn = document.getElementById('sbRecoveryBtn');
+    if(!err || !btn) return;
+    err.style.display = 'none';
+    if(newPassword.length < 6){
+      err.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
+      err.style.display = 'block';
+      return;
+    }
+    const token = this.state.recoveryToken || this.state.userToken;
+    if(!token || !this.isDirectSupabaseReady()){
+      err.textContent = 'Session de réinitialisation expirée ou invalide. Demandez un nouveau lien.';
+      err.style.display = 'block';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '⏳ Enregistrement…';
+    try{
+      const res = await this.sbAuthFetch('/user', {
+        method: 'PUT',
+        body: JSON.stringify({ password: newPassword })
+      }, token);
+      if(!res.ok){
+        const rawMsg = String(res.data?.error_description || res.data?.msg || res.data?.message || res.data?.error || '').toLowerCase();
+        if(rawMsg.includes('same password') || rawMsg.includes('different from the old')){
+          err.textContent = 'Le nouveau mot de passe doit être différent de l’ancien.';
+        } else if(res.status === 401 || rawMsg.includes('jwt') || rawMsg.includes('expired')){
+          err.textContent = 'Ce lien de réinitialisation a expiré. Demandez-en un nouveau.';
+        } else if(rawMsg.includes('password')){
+          err.textContent = 'Le mot de passe doit contenir au moins 6 caractères.';
+        } else {
+          err.textContent = res.data?.msg || res.data?.error_description || res.data?.message || 'Impossible de mettre à jour le mot de passe.';
+        }
+        err.style.display = 'block';
+        return;
+      }
+      this.state.recoveryToken = null;
+      this.state.authMode = 'login';
+      // Connecte automatiquement l'utilisateur avec son profil mis à jour si disponible
+      const authUser = res.data?.user || res.data;
+      if(authUser && authUser.id){
+        try{
+          const profileRow = await this.sbFetchOwnProfile(authUser.id, {
+            email: authUser.email || '',
+            name: authUser.user_metadata?.name || (authUser.email || 'Utilisateur').split('@')[0],
+            phone: authUser.user_metadata?.phone || '',
+            type: authUser.user_metadata?.type || 'particulier'
+          }, token);
+          if(profileRow && !profileRow.blocked){
+            const mappedUser = this.sbMapProfile(profileRow);
+            this.state.supabaseEnabled = true;
+            this.state.userToken = token;
+            this.state.currentUser = mappedUser;
+            if(!this.state.users.some(u=>u.id===mappedUser.id)) this.state.users.push(mappedUser);
+            const accLbl = document.getElementById('accountLabel');
+            if(accLbl) accLbl.textContent = (mappedUser.name||'Compte').split(' ')[0];
+            this.loadUserSessionData().catch(()=>{});
+          }
+        }catch(_){}
+      }
+      this.closeModal();
+      this.toast('✅ Votre mot de passe a été mis à jour avec succès !', 5000);
+    }catch(_){
+      err.textContent = 'Erreur réseau. Vérifiez votre connexion internet et réessayez.';
+      err.style.display = 'block';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Enregistrer le nouveau mot de passe';
+    }
   },
   async submitSupabaseAuth(){
     const mode = this.state.authMode || 'login';
