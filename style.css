@@ -855,7 +855,7 @@ footer a{display:block;color:#9aa1a8;margin-bottom:7px;}
   #brandLogoName{font-size:18px;line-height:20px;padding-left:4px;margin:0 0 0 -2px;}
   .logo > span{max-width:none;overflow:visible;text-overflow:clip;}
   .icon-btn{padding:6px;min-width:34px;justify-content:center;}
-  header.site-header + .container{padding-top:24px;}
+  header.site-header + .container{padding-top:36px;}
   .banner-zone{margin-top:0;}
 }
 @media (max-width:380px){
