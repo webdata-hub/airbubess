@@ -844,15 +844,27 @@ footer a{display:block;color:#9aa1a8;margin-bottom:7px;}
   .mod-actions button{font-size:10.5px;padding:4px 8px;min-height:34px;}
   .mod-actions{gap:4px;}
 }
-/* Header compact mobile : garantit zéro débordement horizontal (logo + boutons d'action) */
+/* Header compact mobile : garantit zéro débordement horizontal et nom Airbubess complet */
 @media (max-width:640px){
-  .header-top{gap:10px;}
-  .header-actions{gap:6px;}
-  /* Un nom de site personnalisé plus long se tronque proprement (…) au lieu de pousser les boutons */
-  .logo{font-size:21px;gap:6px;flex-shrink:1;min-width:0;}
-  .logo img{height:30px;flex-shrink:0;}
-  .logo > span{overflow:hidden;text-overflow:ellipsis;max-width:32vw;}
-  .icon-btn{padding:8px 9px;}
+  .header-top{gap:6px;padding:10px 10px;}
+  .hamburger{padding:4px;font-size:22px;}
+  .header-actions{gap:4px;flex-shrink:0;}
+  .logo{font-size:18px;gap:4px;flex-shrink:0;min-width:0;}
+  .logo img{height:28px;flex-shrink:0;}
+  #brandLogoImg{width:auto;height:28px;margin:0 -6px 4px 0;flex-shrink:0;}
+  #brandLogoName{font-size:18px;line-height:20px;padding-left:4px;margin:0 0 0 -2px;}
+  .logo > span{max-width:none;overflow:visible;text-overflow:clip;}
+  .icon-btn{padding:6px;min-width:34px;justify-content:center;}
+  header.site-header + .container{padding-top:24px;}
+  .banner-zone{margin-top:0;}
+}
+@media (max-width:380px){
+  .header-top{gap:4px;padding:10px 8px;}
+  .hamburger{padding:3px;font-size:20px;}
+  .header-actions{gap:3px;}
+  #brandLogoImg{height:25px;margin:0 -5px 3px 0;}
+  #brandLogoName{font-size:16.5px;line-height:18px;}
+  .icon-btn{padding:5px;min-width:31px;}
 }
 
 /* ================= ASSISTANTE IA ================= */
