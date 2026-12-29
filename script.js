@@ -106,6 +106,14 @@ const HOTELS_RESTOS_FIELDS = [
   {name:'optionsServices',label:'Options & Services',type:'checkboxes',options:['Wi-Fi gratuit','Climatisation','Piscine','Parking','Livraison à domicile','Réservation WhatsApp']}
 ];
 
+const ANIMAUX_FIELDS = [
+  {name:'espece',label:'Espèce',type:'text',placeholder:'Ex : Mouton, Chien, Chat, Volaille...'},
+  {name:'quantite',label:'Quantité',type:'number',placeholder:'Ex : 1'},
+  {name:'race',label:'Race',type:'text',placeholder:'Ex : Ladoum, Bali-bali, Touabire, Berger allemand...'},
+  {name:'agePoids',label:'Âge / Poids estimé',type:'text',placeholder:'Ex : 18 mois, 45 kg'},
+  {name:'optionsAnimaux',label:'Options',type:'checkboxes',options:['Vacciné','Vermifugé','Idéal Tabaski / Cérémonie']}
+];
+
 const CATEGORIES = [
   { id:'vehicules', name:'Véhicules', icon:'🚗', subs:[
     { id:'voitures', name:'Voitures', fields:[
@@ -238,10 +246,10 @@ const CATEGORIES = [
     { id:'velos-trottinettes', name:'Vélos & Trottinettes', fields:[{name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]}
   ]},
   { id:'animaux', name:'Animaux', icon:'🐾', subs:[
-    { id:'chiens', name:'Chiens', fields:[{name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
-    { id:'chats', name:'Chats', fields:[{name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
-    { id:'oiseaux-volailles', name:'Oiseaux & Volailles', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]},
-    { id:'moutons-betail', name:'Moutons & Bétail', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]},
+    { id:'chiens', name:'Chiens', fields: ANIMAUX_FIELDS },
+    { id:'chats', name:'Chats', fields: ANIMAUX_FIELDS },
+    { id:'oiseaux-volailles', name:'Oiseaux & Volailles', fields: ANIMAUX_FIELDS },
+    { id:'moutons-betail', name:'Moutons & Bétail', fields: ANIMAUX_FIELDS },
     { id:'accessoires-alimentation', name:'Accessoires & Alimentation', fields:[{name:'type',label:'Type',type:'text'}]}
   ]},
   { id:'agriculture', name:'Agriculture', icon:'🌾', subs:[
@@ -2402,7 +2410,8 @@ const App = {
       organisme:"Nom de l'organisme / Cabinet", typeService:'Type de service',
       publicConcerne:'Public concerné', optionsFinance:'Options',
       etablissement:"Nom de l'établissement", cuisineStanding:'Type de cuisine / Standing',
-      optionsServices:'Options & Services', kilometrage:'Kilométrage (km)',
+      optionsServices:'Options & Services', espece:'Espèce', quantite:'Quantité',
+      race:'Race', agePoids:'Âge / Poids estimé', optionsAnimaux:'Options', kilometrage:'Kilométrage (km)',
       carburant:'Carburant', boite:'Boîte de vitesse', stockage:'Stockage',
       couleur:'Couleur', matiere:'Matière', genre:'Genre', taille:'Taille', pointure:'Pointure',
       ram:'RAM', superficie:'Surface (m²)', pieces:'Nombre de pièces', chambres:'Chambres',
@@ -3520,9 +3529,10 @@ const App = {
       `;
     } else if(d.step===2){
       const a = d.attrs || (d.attrs = {});
+      const hideEtatEchange = this.shouldHideEtatAndEchange(d.category);
       const isNego = Boolean(a.prixNegociable);
-      const isEchange = Boolean(a.echangePossible);
-      const etatVal = d.etat || a.etat || a.etatBien || '';
+      const isEchange = !hideEtatEchange && Boolean(a.echangePossible);
+      const etatVal = hideEtatEchange ? '' : (d.etat || a.etat || a.etatBien || '');
       const typeAnnonceur = a.typeAnnonceur || (d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier');
       const livraisonBool = Boolean(d.livraison_disponible || a.livraison_disponible || a.livraisonDisponible === 'Oui');
       stepHtml = `
@@ -3550,22 +3560,22 @@ const App = {
               <input type="checkbox" ${isNego?'checked':''} onchange="App.toggleAttrFlag('prixNegociable', this)">
               <span>💬 Prix négociable</span>
             </label>
-            <label class="post-pill ${isEchange?'active':''}">
+            ${hideEtatEchange ? '' : `<label class="post-pill ${isEchange?'active':''}">
               <input type="checkbox" ${isEchange?'checked':''} onchange="App.toggleAttrFlag('echangePossible', this)">
               <span>🔄 Échange possible</span>
-            </label>
+            </label>`}
           </div>
         </div>
         <h4 class="post-section-title">Informations générales</h4>
-        <div class="two-col">
-          <div class="form-row">
+        <div class="${hideEtatEchange ? 'form-row' : 'two-col'}">
+          ${hideEtatEchange ? '' : `<div class="form-row">
             <label for="fldEtat">État *</label>
             <select id="fldEtat" onchange="App.setDraftEtat(this.value)">
               <option value="">Choisir...</option>
               ${this.POST_ETAT_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${etatVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
             </select>
-          </div>
-          <div class="form-row">
+          </div>`}
+          <div class="${hideEtatEchange ? '' : 'form-row'}">
             <label for="fldTypeAnnonceur">Type d'annonceur</label>
             <select id="fldTypeAnnonceur" onchange="App.setAnnonceurType(this.value)">
               <option value="Particulier" ${typeAnnonceur==='Particulier'?'selected':''}>Particulier</option>
@@ -3797,7 +3807,23 @@ const App = {
     });
     return keep;
   },
-  pickCategory(id){ const d=this.state.postDraft; d.category=id; d.subcategory=null; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
+  NO_ETAT_ECHANGE_CATEGORIES: ['animaux','hotels-restaurants','emploi','services','immobilier','finance-assurance'],
+  shouldHideEtatAndEchange(categoryId){
+    return this.NO_ETAT_ECHANGE_CATEGORIES.includes(String(categoryId || '').toLowerCase());
+  },
+  pickCategory(id){
+    const d=this.state.postDraft;
+    d.category=id;
+    d.subcategory=null;
+    d.attrs=this.preserveGeneralAttrs(d.attrs);
+    if(this.shouldHideEtatAndEchange(id)){
+      d.etat = '';
+      delete d.attrs.etat;
+      delete d.attrs.etatBien;
+      delete d.attrs.echangePossible;
+    }
+    this.renderPostForm();
+  },
   pickSubcategory(id){ const d=this.state.postDraft; d.subcategory=id; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
   setAttr(name,val){ if(!this.state.postDraft.attrs) this.state.postDraft.attrs={}; this.state.postDraft.attrs[name]=val; },
   setDraftEtat(val){
@@ -3909,7 +3935,7 @@ const App = {
         if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
         if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
-        if(!d.etat){ this.toast("Merci d'indiquer l'état de l'article."); return; }
+        if(!this.shouldHideEtatAndEchange(d.category) && !d.etat){ this.toast("Merci d'indiquer l'état de l'article."); return; }
         const subObj = this.subById(d.category, d.subcategory);
         if(subObj && Array.isArray(subObj.fields)){
           for(const f of subObj.fields){
@@ -4313,7 +4339,8 @@ const App = {
             cleanAttrs[k] = String(v).trim();
           }
         });
-        const cleanEtat = String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim();
+        const hideEtatEchange = this.shouldHideEtatAndEchange(d.category);
+        const cleanEtat = hideEtatEchange ? '' : String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim();
         const cleanLivraison = Boolean(d.livraison_disponible || rawAttrs.livraison_disponible || rawAttrs.livraisonDisponible === 'Oui');
         const cleanWhatsapp = String(d.whatsapp || rawAttrs.whatsapp || '').trim();
         const isModeAcc = this.isModeOrAccessoiresCategory(d.category, d.subcategory);
@@ -4325,8 +4352,14 @@ const App = {
         const cleanQuartier = String(d.quartier || '').trim();
         const cleanRegion = String(d.region || this.VILLE_REGION_MAP[cleanVille] || '').trim();
 
-        cleanAttrs.etat = cleanEtat;
-        cleanAttrs.etatBien = cleanEtat;
+        if(hideEtatEchange){
+          delete cleanAttrs.etat;
+          delete cleanAttrs.etatBien;
+          delete cleanAttrs.echangePossible;
+        } else {
+          cleanAttrs.etat = cleanEtat;
+          cleanAttrs.etatBien = cleanEtat;
+        }
         cleanAttrs.livraison_disponible = cleanLivraison;
         cleanAttrs.livraisonDisponible = cleanLivraison ? 'Oui' : 'Non';
         if(cleanWhatsapp) cleanAttrs.whatsapp = cleanWhatsapp;
