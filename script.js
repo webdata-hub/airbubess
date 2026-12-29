@@ -43,7 +43,10 @@ const CATEGORIES = [
       {name:'marque',label:'Marque',type:'text'},{name:'modele',label:'Modèle',type:'text'},
       {name:'annee',label:'Année',type:'number'},{name:'kilometrage',label:'Kilométrage (km)',type:'number'},
       {name:'carburant',label:'Carburant',type:'select',options:['Essence','Diesel','Hybride','Électrique']},
-      {name:'boite',label:'Boîte de vitesse',type:'select',options:['Manuelle','Automatique']}]},
+      {name:'boite',label:'Boîte de vitesse',type:'select',options:['Manuelle','Automatique']},
+      {name:'origine',label:'Origine / Dédouanement',type:'select',options:['Dédouanée / Mutée','Non dédouanée','Venante']},
+      {name:'climatisation',label:'Climatisation',type:'select',options:['Climatisée','Non climatisée']},
+      {name:'equipements',label:'Équipements & Options',type:'checkboxes',options:['Caméra de recul','Toit ouvrant','Intérieur cuir','Jantes alliage','Bluetooth / Écran tactile']}]},
     { id:'motos', name:'Motos & Scooters', fields:[
       {name:'marque',label:'Marque',type:'text'},{name:'annee',label:'Année',type:'number'},
       {name:'cylindree',label:'Cylindrée (cc)',type:'number'}]},
@@ -52,27 +55,45 @@ const CATEGORIES = [
   ]},
   { id:'immobilier', name:'Immobilier', icon:'🏠', subs:[
     { id:'appartements-vente', name:'Appartements - Vente', fields:[
-      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'},
-      {name:'etage',label:'Étage',type:'text'}]},
+      {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
+      {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
+      {name:'etage',label:'Étage',type:'text'},
+      {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
+      {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]},
     { id:'maisons-vente', name:'Maisons - Vente', fields:[
-      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'}]},
+      {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
+      {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
+      {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
+      {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]},
     { id:'terrains', name:'Terrains', fields:[
-      {name:'superficie',label:'Superficie (m²)',type:'number'},
+      {name:'superficie',label:'Surface (m²)',type:'number'},
       {name:'titre',label:'Titre foncier',type:'select',options:['Titre foncier','Bail','Délibération','Autre']}]},
     { id:'location-immobilier', name:'Location', fields:[
-      {name:'superficie',label:'Superficie (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'},
-      {name:'loyerMensuel',label:'Loyer mensuel (FCFA)',type:'number'}]}
+      {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
+      {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
+      {name:'loyerMensuel',label:'Loyer mensuel (FCFA)',type:'number'},
+      {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
+      {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]}
   ]},
   { id:'electronique', name:'Électronique', icon:'📱', subs:[
     { id:'telephones', name:'Téléphones', fields:[
       {name:'marque',label:'Marque',type:'text'},
-      {name:'stockage',label:'Stockage',type:'select',options:['16GB','32GB','64GB','128GB','256GB','512GB']},
-      {name:'etat',label:'État',type:'select',options:['Neuf','Comme neuf','Bon état','Occasion']}]},
+      {name:'stockage',label:'Capacité de stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
+      {name:'ram',label:'RAM',type:'select',options:['2 Go','3 Go','4 Go','6 Go','8 Go','12 Go','16 Go']},
+      {name:'couleur',label:'Couleur',type:'text'},
+      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
     { id:'ordinateurs', name:'Ordinateurs', fields:[
-      {name:'marque',label:'Marque',type:'text'},{name:'ram',label:'RAM (Go)',type:'number'},
-      {name:'stockage',label:'Stockage',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]},
+      {name:'marque',label:'Marque',type:'text'},
+      {name:'stockage',label:'Capacité de stockage',type:'select',options:['128 Go','256 Go','512 Go','1 To','2 To']},
+      {name:'ram',label:'RAM',type:'select',options:['4 Go','8 Go','16 Go','32 Go','64 Go']},
+      {name:'couleur',label:'Couleur',type:'text'},
+      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
     { id:'tablettes', name:'Tablettes', fields:[
-      {name:'marque',label:'Marque',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]}
+      {name:'marque',label:'Marque',type:'text'},
+      {name:'stockage',label:'Capacité de stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
+      {name:'ram',label:'RAM',type:'select',options:['2 Go','4 Go','6 Go','8 Go','12 Go','16 Go']},
+      {name:'couleur',label:'Couleur',type:'text'},
+      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]}
   ]},
   { id:'mode', name:'Mode', icon:'👗', subs:[
     { id:'vetements', name:'Vêtements', fields:[
@@ -2036,11 +2057,30 @@ const App = {
     const cat = this.catById(ad.category);
     const fav = this.state.favorites.has(ad.id);
 
-    const attrsRows = sub ? sub.fields.map(f=>{
-      const v = ad.attrs[f.name];
-      if(v===undefined || v==='') return '';
-      return `<tr><td>${f.label}</td><td><b>${v}</b></td></tr>`;
+    const attrsObj = (ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
+    const fmtAttrVal = (val)=>{
+      if(Array.isArray(val)) return val.map(x=>String(x||'').trim()).filter(Boolean).join(', ');
+      if(typeof val === 'boolean') return val ? 'Oui' : 'Non';
+      return String(val ?? '').trim();
+    };
+    const generalRowsData = [
+      ['État du bien', attrsObj.etatBien || attrsObj.etat],
+      ["Type d'annonceur", attrsObj.typeAnnonceur || (seller && seller.type === 'pro' ? 'Professionnel / Boutique' : '')],
+      ['Livraison disponible', attrsObj.livraisonDisponible]
+    ].filter(([, v]) => fmtAttrVal(v) !== '');
+    const generalRows = generalRowsData.map(([lbl, v]) => `<tr><td>${this.escapeHtml(lbl)}</td><td><b>${this.escapeHtml(fmtAttrVal(v))}</b></td></tr>`).join('');
+    const subRows = sub ? sub.fields.map(f=>{
+      const v = attrsObj[f.name];
+      if(f.name === 'etat' && attrsObj.etatBien) return '';
+      const formatted = fmtAttrVal(v);
+      if(formatted === '') return '';
+      return `<tr><td>${this.escapeHtml(f.label)}</td><td><b>${this.escapeHtml(formatted)}</b></td></tr>`;
     }).join('') : '';
+    const attrsRows = generalRows + subRows;
+    const priceTagsHtml = [
+      attrsObj.prixNegociable ? '<span class="detail-price-tag">💬 Prix négociable</span>' : '',
+      attrsObj.echangePossible ? '<span class="detail-price-tag">🔄 Échange possible</span>' : ''
+    ].filter(Boolean).join('');
 
     const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('');
 
@@ -2068,7 +2108,10 @@ const App = {
           </div>
           <div class="detail-card" style="margin-top:16px;">
             <div class="badges" style="position:static;flex-direction:row;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
-            <p class="detail-price">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)}</p>
+            <div class="detail-price-wrap">
+              <p class="detail-price">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)}</p>
+              ${priceTagsHtml}
+            </div>
             <h1 class="detail-title">${this.escapeHtml(ad.title)}</h1>
             <div class="detail-meta">
               <span>📍 ${ad.quartier}, ${ad.ville}, ${ad.region}</span>
@@ -3100,6 +3143,13 @@ const App = {
           </div>` : ''}
       `;
     } else if(d.step===2){
+      const a = d.attrs || (d.attrs = {});
+      const isNego = Boolean(a.prixNegociable);
+      const isEchange = Boolean(a.echangePossible);
+      const etatBien = a.etatBien || '';
+      const typeAnnonceur = a.typeAnnonceur || (d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier');
+      const livraison = a.livraisonDisponible || '';
+      const etatOptions = ['Neuf (sous emballage)','Quasi neuf / Très bon état','Bon état','État moyen','À rénover / Pour pièces'];
       stepHtml = `
         <h3>2. Détails de l'annonce</h3>
         <div class="form-row">
@@ -3120,6 +3170,41 @@ const App = {
         <div class="form-row" id="priceRow" style="${d.gratuit?'display:none;':''}">
           <label for="fldPrice">Prix (FCFA)</label>
           <input type="number" id="fldPrice" value="${d.price}" placeholder="Ex : 250000">
+          <div class="post-pill-row">
+            <label class="post-pill ${isNego?'active':''}">
+              <input type="checkbox" ${isNego?'checked':''} onchange="App.toggleAttrFlag('prixNegociable', this)">
+              <span>💬 Prix négociable</span>
+            </label>
+            <label class="post-pill ${isEchange?'active':''}">
+              <input type="checkbox" ${isEchange?'checked':''} onchange="App.toggleAttrFlag('echangePossible', this)">
+              <span>🔄 Échange possible</span>
+            </label>
+          </div>
+        </div>
+        <h4 class="post-section-title">Informations générales</h4>
+        <div class="three-col">
+          <div class="form-row">
+            <label for="fldEtatBien">État du bien</label>
+            <select id="fldEtatBien" onchange="App.setAttr('etatBien', this.value)">
+              <option value="">Choisir...</option>
+              ${etatOptions.map(o=>`<option value="${this.escapeHtml(o)}" ${etatBien===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="fldTypeAnnonceur">Type d'annonceur</label>
+            <select id="fldTypeAnnonceur" onchange="App.setAnnonceurType(this.value)">
+              <option value="Particulier" ${typeAnnonceur==='Particulier'?'selected':''}>Particulier</option>
+              <option value="Professionnel / Boutique" ${typeAnnonceur==='Professionnel / Boutique'?'selected':''}>Professionnel / Boutique</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="fldLivraison">Livraison disponible</label>
+            <select id="fldLivraison" onchange="App.setAttr('livraisonDisponible', this.value)">
+              <option value="">Choisir...</option>
+              <option value="Oui" ${livraison==='Oui'?'selected':''}>Oui</option>
+              <option value="Non" ${livraison==='Non'?'selected':''}>Non</option>
+            </select>
+          </div>
         </div>
         ${this.renderDynamicFieldsHtml(d)}
       `;
@@ -3185,7 +3270,8 @@ const App = {
           <p style="margin:0 0 6px;"><b>${this.escapeHtml(d.title)||'(Titre non renseigné)'}</b></p>
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">${cat?cat.name:''} ${sub?'› '+sub.name:''}</p>
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${d.quartier||''} ${d.ville||''} ${d.region||''}</p>
-          <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}</p>
+          <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}${d.attrs?.prixNegociable?' · Prix négociable':''}${d.attrs?.echangePossible?' · Échange possible':''}</p>
+          ${(d.attrs?.etatBien || d.attrs?.livraisonDisponible) ? `<p style="margin:6px 0 0;color:var(--text-muted);font-size:12.5px;">${[d.attrs?.etatBien ? 'État : '+d.attrs.etatBien : '', d.attrs?.livraisonDisponible ? 'Livraison : '+d.attrs.livraisonDisponible : ''].filter(Boolean).join(' · ')}</p>` : ''}
         </div>
         <p class="hint" style="margin-top:14px;">Vérification automatique instantanée à la publication : les annonces conformes aux règles d'Airbubess sont publiées immédiatement, sinon elles sont soumises à l'équipe de modération (« En attente »).</p>
         <div style="margin-top:12px;">${this.adWarningHTML()}</div>
@@ -3222,23 +3308,69 @@ const App = {
   renderDynamicFieldsHtml(d){
     const sub = this.subById(d.category, d.subcategory);
     if(!sub) return '';
-    return `<h4 style="margin-top:18px;">Caractéristiques — ${sub.name}</h4><div class="two-col">` +
-      sub.fields.map(f=>{
-        const val = d.attrs[f.name] || '';
-        if(f.type==='select'){
-          return `<div class="form-row"><label>${f.label}</label>
-            <select onchange="App.setAttr('${f.name}', this.value)">
-              <option value="">Choisir...</option>
-              ${f.options.map(o=>`<option value="${o}" ${val===o?'selected':''}>${o}</option>`).join('')}
-            </select></div>`;
-        }
-        return `<div class="form-row"><label>${f.label}</label>
-          <input type="${f.type}" value="${this.escapeHtml(String(val))}" onchange="App.setAttr('${f.name}', this.value)"></div>`;
-      }).join('') + `</div>`;
+    const standardFields = sub.fields.filter(f=>f.type!=='checkboxes');
+    const checkboxFields = sub.fields.filter(f=>f.type==='checkboxes');
+    const gridHtml = standardFields.map(f=>{
+      const val = d.attrs[f.name] || '';
+      if(f.type==='select'){
+        return `<div class="form-row"><label>${this.escapeHtml(f.label)}</label>
+          <select onchange="App.setAttr('${f.name}', this.value)">
+            <option value="">Choisir...</option>
+            ${f.options.map(o=>`<option value="${this.escapeHtml(o)}" ${val===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+          </select></div>`;
+      }
+      return `<div class="form-row"><label>${this.escapeHtml(f.label)}</label>
+        <input type="${f.type}" value="${this.escapeHtml(String(val))}" onchange="App.setAttr('${f.name}', this.value)"></div>`;
+    }).join('');
+    const checksHtml = checkboxFields.map(f=>{
+      const selected = Array.isArray(d.attrs[f.name]) ? d.attrs[f.name] : [];
+      return `<div class="form-row" style="margin-top:4px;">
+        <label>${this.escapeHtml(f.label)}</label>
+        <div class="post-check-grid">
+          ${f.options.map(o=>{
+            const checked = selected.includes(o);
+            const escO = this.escapeHtml(o);
+            return `<label class="post-check-item ${checked?'active':''}">
+              <input type="checkbox" value="${escO}" ${checked?'checked':''} onchange="App.toggleAttrOption('${f.name}', this.value, this)">
+              <span>${escO}</span>
+            </label>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }).join('');
+    return `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4><div class="two-col">${gridHtml}</div>${checksHtml}`;
   },
-  pickCategory(id){ const d=this.state.postDraft; d.category=id; d.subcategory=null; d.attrs={}; this.renderPostForm(); },
-  pickSubcategory(id){ this.state.postDraft.subcategory=id; this.state.postDraft.attrs={}; this.renderPostForm(); },
-  setAttr(name,val){ this.state.postDraft.attrs[name]=val; },
+  preserveGeneralAttrs(oldAttrs){
+    const keep = {};
+    ['prixNegociable','echangePossible','etatBien','typeAnnonceur','livraisonDisponible'].forEach(k=>{
+      if(oldAttrs && oldAttrs[k] !== undefined && oldAttrs[k] !== '') keep[k] = oldAttrs[k];
+    });
+    return keep;
+  },
+  pickCategory(id){ const d=this.state.postDraft; d.category=id; d.subcategory=null; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
+  pickSubcategory(id){ const d=this.state.postDraft; d.subcategory=id; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
+  setAttr(name,val){ if(!this.state.postDraft.attrs) this.state.postDraft.attrs={}; this.state.postDraft.attrs[name]=val; },
+  toggleAttrFlag(name, inputEl){
+    if(!this.state.postDraft.attrs) this.state.postDraft.attrs={};
+    this.state.postDraft.attrs[name] = Boolean(inputEl.checked);
+    const lbl = inputEl.closest('.post-pill');
+    if(lbl) lbl.classList.toggle('active', Boolean(inputEl.checked));
+  },
+  toggleAttrOption(name, optionVal, inputEl){
+    if(!this.state.postDraft.attrs) this.state.postDraft.attrs={};
+    const cur = Array.isArray(this.state.postDraft.attrs[name]) ? [...this.state.postDraft.attrs[name]] : [];
+    const idx = cur.indexOf(optionVal);
+    if(inputEl.checked && idx === -1) cur.push(optionVal);
+    if(!inputEl.checked && idx !== -1) cur.splice(idx, 1);
+    this.state.postDraft.attrs[name] = cur;
+    const lbl = inputEl.closest('.post-check-item');
+    if(lbl) lbl.classList.toggle('active', Boolean(inputEl.checked));
+  },
+  setAnnonceurType(label){
+    if(!this.state.postDraft.attrs) this.state.postDraft.attrs={};
+    this.state.postDraft.attrs.typeAnnonceur = label;
+    this.state.postDraft.sellerType = label === 'Professionnel / Boutique' ? 'pro' : 'particulier';
+  },
   toggleGratuit(checked){ this.state.postDraft.gratuit = checked; document.getElementById('priceRow').style.display = checked ? 'none':'block'; },
   setDraftLocation(level, val){
     const d = this.state.postDraft;
@@ -3276,7 +3408,12 @@ const App = {
     }
   },
   removePhoto(i){ this.state.postDraft.photos.splice(i,1); this.renderPostForm(); },
-  setSellerType(t){ this.state.postDraft.sellerType = t; this.renderPostForm(); },
+  setSellerType(t){
+    this.state.postDraft.sellerType = t;
+    if(!this.state.postDraft.attrs) this.state.postDraft.attrs = {};
+    this.state.postDraft.attrs.typeAnnonceur = t === 'pro' ? 'Professionnel / Boutique' : 'Particulier';
+    this.renderPostForm();
+  },
 
   postStep(dir){
     const d = this.state.postDraft;
@@ -3394,7 +3531,13 @@ const App = {
 
     const cat = this.catById(d.category);
     const sub = this.subById(d.category, d.subcategory);
-    const attrsEntries = Object.entries(d.attrs || {}).filter(([, v]) => String(v || '').trim() !== '');
+    const attrsEntries = Object.entries(d.attrs || {})
+      .map(([k, v]) => {
+        if(Array.isArray(v)) return [k, v.filter(Boolean).join(', ')];
+        if(typeof v === 'boolean') return [k, v ? 'Oui' : ''];
+        return [k, String(v || '').trim()];
+      })
+      .filter(([, v]) => v !== '');
 
     if(!currentTitle && !currentDesc && !cat && !sub){
       const msg = "Indiquez d'abord quelques mots-clés dans le titre ou la description (ex : iPhone 13 Pro 256Go Dakar).";
@@ -3644,7 +3787,21 @@ const App = {
         const cleanTitle = String(d.title || '').trim().slice(0, 160);
         const rawPrice = d.gratuit ? 0 : Number(d.price);
         const cleanPrice = Number.isFinite(rawPrice) ? Math.max(0, Math.round(rawPrice)) : 0;
-        const cleanAttrs = (d.attrs && typeof d.attrs === 'object' && !Array.isArray(d.attrs)) ? d.attrs : {};
+        const rawAttrs = (d.attrs && typeof d.attrs === 'object' && !Array.isArray(d.attrs)) ? d.attrs : {};
+        const cleanAttrs = {};
+        Object.entries(rawAttrs).forEach(([k, v])=>{
+          if(Array.isArray(v)){
+            const items = v.map(x=>String(x||'').trim()).filter(Boolean);
+            if(items.length) cleanAttrs[k] = items;
+          } else if(typeof v === 'boolean'){
+            if(v) cleanAttrs[k] = true;
+          } else if(v !== null && v !== undefined && String(v).trim() !== ''){
+            cleanAttrs[k] = String(v).trim();
+          }
+        });
+        if(!cleanAttrs.typeAnnonceur){
+          cleanAttrs.typeAnnonceur = d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier';
+        }
         const payload = {
           title: cleanTitle,
           description: String(d.description || '').trim().slice(0, 5000),
