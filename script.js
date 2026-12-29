@@ -563,6 +563,14 @@ const App = {
         if(Array.isArray(parsedB)) badges = parsedB;
       }catch(e){ badges = []; }
     }
+    const attrs = (a.attrs && typeof a.attrs === 'object') ? a.attrs : {};
+    const etat = String(a.etat || attrs.etat || attrs.etatBien || '').trim();
+    const livraisonDisponible = typeof a.livraison_disponible === 'boolean'
+      ? a.livraison_disponible
+      : (typeof attrs.livraison_disponible === 'boolean'
+        ? attrs.livraison_disponible
+        : String(attrs.livraisonDisponible || '').toLowerCase() === 'oui');
+    const whatsapp = String(a.whatsapp || attrs.whatsapp || '').trim();
     return {
       id: a.id,
       title: a.title || '',
@@ -571,16 +579,19 @@ const App = {
       gratuit: Boolean(a.gratuit),
       category: a.category,
       subcategory: a.subcategory,
-      region: a.region,
-      ville: a.ville,
-      quartier: a.quartier,
+      region: a.region || '',
+      ville: a.ville || attrs.ville || '',
+      quartier: a.quartier || attrs.quartier || '',
+      etat,
+      livraison_disponible: livraisonDisponible,
+      whatsapp,
       photos,
       sellerId: a.seller_id,
       status: a.status || 'En_attente',
       refusalReason: a.refusal_reason || undefined,
       badges,
       views: Number(a.views || 0),
-      attrs: a.attrs && typeof a.attrs === 'object' ? a.attrs : {},
+      attrs,
       createdAt: a.created_at ? new Date(a.created_at).getTime() : Date.now()
     };
   },
@@ -1891,10 +1902,38 @@ const App = {
   },
 
   /* ---------- CARTE ANNONCE ---------- */
+  getAdMetaFields(ad){
+    const attrs = (ad && ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
+    const etat = String((ad && ad.etat) || attrs.etat || attrs.etatBien || '').trim();
+    const livraison = typeof ad?.livraison_disponible === 'boolean'
+      ? ad.livraison_disponible
+      : (typeof attrs.livraison_disponible === 'boolean'
+        ? attrs.livraison_disponible
+        : String(attrs.livraisonDisponible || '').toLowerCase() === 'oui');
+    const whatsapp = String((ad && ad.whatsapp) || attrs.whatsapp || '').trim();
+    return { etat, livraison, whatsapp };
+  },
+  formatWhatsAppHref(rawPhone, adTitle){
+    let digits = String(rawPhone || '').replace(/\D+/g, '');
+    if(digits.startsWith('00')) digits = digits.slice(2);
+    if(digits.length === 9) digits = '221' + digits;
+    if(digits.length < 8 || digits.length > 15) return '';
+    const msg = `Bonjour, je suis intéressé par votre annonce « ${String(adTitle || 'votre annonce').trim()} » sur Airbubess.`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+  },
   adCardHTML(ad){
     const fav = this.state.favorites.has(ad.id);
-    const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('') + (ad.gratuit?'<span class="badge gratuit">Gratuit</span>':'');
-    const locStr = `${ad.quartier}, ${ad.ville}`;
+    const meta = this.getAdMetaFields(ad);
+    const badgesHtml = (ad.badges || []).map(b=>`<span class="badge ${b}">${b}</span>`).join('')
+      + (ad.gratuit ? '<span class="badge gratuit">Gratuit</span>' : '')
+      + (meta.livraison ? '<span class="badge livraison">🚚 Livraison</span>' : '');
+    const villeTxt = String(ad.ville || '').trim();
+    const quartierTxt = String(ad.quartier || '').trim();
+    const locParts = [villeTxt, quartierTxt].filter(Boolean);
+    const locStr = locParts.length ? this.escapeHtml(locParts.join(' · ')) : 'Sénégal';
+    const metaChips = meta.etat
+      ? `<div class="ad-card-chips"><span class="ad-chip-etat">${this.escapeHtml(meta.etat)}</span></div>`
+      : '';
     const statusTag = this.isAdExpired(ad)
       ? `<span class="status-tag">Archivée</span>`
       : (ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '');
@@ -1909,6 +1948,7 @@ const App = {
       <div class="body">
         <p class="price">${ad.gratuit? 'Gratuit' : this.fmtPrice(ad.price)}</p>
         <p class="title">${this.escapeHtml(ad.title)}</p>
+        ${metaChips}
         <p class="loc">📍 ${locStr} · ${this.timeAgo(ad.createdAt)}</p>
       </div>
     </div>`;
@@ -2130,20 +2170,23 @@ const App = {
     const fav = this.state.favorites.has(ad.id);
 
     const attrsObj = (ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
+    const adMeta = this.getAdMetaFields(ad);
     const fmtAttrVal = (val)=>{
       if(Array.isArray(val)) return val.map(x=>String(x||'').trim()).filter(Boolean).join(', ');
       if(typeof val === 'boolean') return val ? 'Oui' : 'Non';
       return String(val ?? '').trim();
     };
     const generalRowsData = [
-      ['État du bien', attrsObj.etatBien || attrsObj.etat],
+      ['État', adMeta.etat],
       ["Type d'annonceur", attrsObj.typeAnnonceur || (seller && seller.type === 'pro' ? 'Professionnel / Boutique' : '')],
-      ['Livraison disponible', attrsObj.livraisonDisponible]
+      ['Livraison disponible', adMeta.livraison ? 'Oui' : 'Non'],
+      ['Ville', ad.ville],
+      ['Quartier', ad.quartier]
     ].filter(([, v]) => fmtAttrVal(v) !== '');
     const generalRows = generalRowsData.map(([lbl, v]) => `<tr><td>${this.escapeHtml(lbl)}</td><td><b>${this.escapeHtml(fmtAttrVal(v))}</b></td></tr>`).join('');
     const subRows = sub ? sub.fields.map(f=>{
       const v = attrsObj[f.name];
-      if(f.name === 'etat' && attrsObj.etatBien) return '';
+      if(f.name === 'etat' && adMeta.etat) return '';
       const formatted = fmtAttrVal(v);
       if(formatted === '') return '';
       return `<tr><td>${this.escapeHtml(f.label)}</td><td><b>${this.escapeHtml(formatted)}</b></td></tr>`;
@@ -2151,10 +2194,16 @@ const App = {
     const attrsRows = generalRows + subRows;
     const priceTagsHtml = [
       attrsObj.prixNegociable ? '<span class="detail-price-tag">💬 Prix négociable</span>' : '',
-      attrsObj.echangePossible ? '<span class="detail-price-tag">🔄 Échange possible</span>' : ''
+      attrsObj.echangePossible ? '<span class="detail-price-tag">🔄 Échange possible</span>' : '',
+      adMeta.livraison ? '<span class="detail-price-tag is-delivery">🚚 Livraison disponible</span>' : ''
     ].filter(Boolean).join('');
 
-    const badgesHtml = ad.badges.map(b=>`<span class="badge ${b}">${b}</span>`).join('');
+    const waPhone = adMeta.whatsapp || (seller && seller.phone ? seller.phone : '');
+    const waHref = this.formatWhatsAppHref(waPhone, ad.title);
+
+    const badgesHtml = (ad.badges || []).map(b=>`<span class="badge ${b}">${b}</span>`).join('')
+      + (adMeta.livraison ? '<span class="badge livraison">🚚 Livraison</span>' : '');
+    const locDisplay = [ad.quartier, ad.ville, ad.region].filter(Boolean).join(', ');
 
     const similar = this.state.ads.filter(a=>this.isPublicAd(a) && a.category===ad.category && a.id!==ad.id).slice(0,4);
     const archiveBannerHtml = expired ? `
@@ -2179,14 +2228,15 @@ const App = {
             ${ad.photos.map((p,i)=>`<img src="${p}" class="${i===0?'active':''}" onclick="App.setGalleryImg('${ad.id}',${i})">`).join('')}
           </div>
           <div class="detail-card" style="margin-top:16px;">
-            <div class="badges" style="position:static;flex-direction:row;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
+            <div class="badges" style="position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
             <div class="detail-price-wrap">
               <p class="detail-price">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)}</p>
               ${priceTagsHtml}
             </div>
             <h1 class="detail-title">${this.escapeHtml(ad.title)}</h1>
             <div class="detail-meta">
-              <span>📍 ${ad.quartier}, ${ad.ville}, ${ad.region}</span>
+              <span>📍 ${this.escapeHtml(locDisplay || 'Sénégal')}</span>
+              ${adMeta.etat ? `<span>🏷️ ${this.escapeHtml(adMeta.etat)}</span>` : ''}
               <span>🕒 ${this.timeAgo(ad.createdAt)}</span>
               <span>👁️ ${ad.views} vues</span>
               <span>Réf. ${ad.id}</span>
@@ -2214,6 +2264,7 @@ const App = {
             </div>
             ${this.adWarningHTML(true)}
             <div class="action-row">
+              ${waHref ? `<a class="whatsapp-contact-btn" href="${this.escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">${this.ICONS.wa} Contacter sur WhatsApp</a>` : ''}
               <button class="phone-reveal" id="phoneBtn" onclick="App.revealPhone('${ad.id}')">📞 Afficher le numéro</button>
               <button class="chat-btn" onclick="App.startChatWithAd('${ad.id}')">💬 Contacter par message</button>
               <button class="btn-secondary" onclick="App.toggleFavorite('${ad.id}', true)">${fav?'♥ Retirer des favoris':'♡ Ajouter aux favoris'}</button>
@@ -3192,10 +3243,24 @@ const App = {
   },
 
   /* ---------- DÉPÔT D'ANNONCE (formulaire dynamique) ---------- */
+  VILLE_REGION_MAP: {
+    'Dakar': 'Dakar',
+    'Thiès': 'Thiès',
+    'Saint-Louis': 'Saint-Louis',
+    'Mbour': 'Thiès',
+    'Touba': 'Diourbel',
+    'Ziguinchor': 'Ziguinchor',
+    'Kaolack': 'Kaolack'
+  },
+  POST_ETAT_OPTIONS: ['Neuf', 'Occasion - Comme neuf', 'Occasion - Bon état'],
   renderPostForm(){
     if(!this.state.postDraft){
-      this.state.postDraft = { step:1, title:'', description:'', price:'', gratuit:false, category:null, subcategory:null,
-        region:null, ville:null, quartier:null, photos:[], attrs:{}, sellerType: this.state.currentUser?this.state.currentUser.type:'particulier', shopName:'' };
+      const defaultWa = this.state.currentUser && this.state.currentUser.phone ? this.state.currentUser.phone : '';
+      this.state.postDraft = {
+        step:1, title:'', description:'', price:'', gratuit:false, category:null, subcategory:null,
+        region:'', ville:'', quartier:'', etat:'', livraison_disponible:false, whatsapp:defaultWa,
+        photos:[], attrs:{}, sellerType: this.state.currentUser?this.state.currentUser.type:'particulier', shopName:''
+      };
     }
     const d = this.state.postDraft;
     const totalSteps = 5;
@@ -3218,10 +3283,9 @@ const App = {
       const a = d.attrs || (d.attrs = {});
       const isNego = Boolean(a.prixNegociable);
       const isEchange = Boolean(a.echangePossible);
-      const etatBien = a.etatBien || '';
+      const etatVal = d.etat || a.etat || a.etatBien || '';
       const typeAnnonceur = a.typeAnnonceur || (d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier');
-      const livraison = a.livraisonDisponible || '';
-      const etatOptions = ['Neuf (sous emballage)','Quasi neuf / Très bon état','Bon état','État moyen','À rénover / Pour pièces'];
+      const livraisonBool = Boolean(d.livraison_disponible || a.livraison_disponible || a.livraisonDisponible === 'Oui');
       stepHtml = `
         <h3>2. Détails de l'annonce</h3>
         <div class="form-row">
@@ -3254,12 +3318,12 @@ const App = {
           </div>
         </div>
         <h4 class="post-section-title">Informations générales</h4>
-        <div class="three-col">
+        <div class="two-col">
           <div class="form-row">
-            <label for="fldEtatBien">État du bien</label>
-            <select id="fldEtatBien" onchange="App.setAttr('etatBien', this.value)">
+            <label for="fldEtat">État *</label>
+            <select id="fldEtat" onchange="App.setDraftEtat(this.value)">
               <option value="">Choisir...</option>
-              ${etatOptions.map(o=>`<option value="${this.escapeHtml(o)}" ${etatBien===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+              ${this.POST_ETAT_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${etatVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
             </select>
           </div>
           <div class="form-row">
@@ -3269,44 +3333,36 @@ const App = {
               <option value="Professionnel / Boutique" ${typeAnnonceur==='Professionnel / Boutique'?'selected':''}>Professionnel / Boutique</option>
             </select>
           </div>
-          <div class="form-row">
-            <label for="fldLivraison">Livraison disponible</label>
-            <select id="fldLivraison" onchange="App.setAttr('livraisonDisponible', this.value)">
-              <option value="">Choisir...</option>
-              <option value="Oui" ${livraison==='Oui'?'selected':''}>Oui</option>
-              <option value="Non" ${livraison==='Non'?'selected':''}>Non</option>
-            </select>
-          </div>
+        </div>
+        <div class="form-row">
+          <label class="checkbox-row post-delivery-check">
+            <input type="checkbox" id="fldLivraisonDispo" ${livraisonBool?'checked':''} onchange="App.setDraftLivraison(this.checked)">
+            <span>🚚 <b>Livraison disponible</b></span>
+          </label>
         </div>
         ${this.renderDynamicFieldsHtml(d)}
       `;
     } else if(d.step===3){
-      const villes = d.region ? Object.keys(REGIONS[d.region].villes) : [];
-      const quartiers = (d.region && d.ville) ? REGIONS[d.region].villes[d.ville] : [];
+      const villesList = Object.keys(this.VILLE_REGION_MAP);
       stepHtml = `
-        <h3>3. Localisation</h3>
-        <div class="three-col">
+        <h3>3. Localisation & Contact WhatsApp</h3>
+        <div class="two-col">
           <div class="form-row">
-            <label>Région</label>
-            <select id="fldRegion" onchange="App.setDraftLocation('region', this.value)">
-              <option value="">Choisir...</option>
-              ${Object.keys(REGIONS).map(r=>`<option value="${r}" ${d.region===r?'selected':''}>${r}</option>`).join('')}
+            <label for="fldVille">Ville *</label>
+            <select id="fldVille" onchange="App.setDraftLocation('ville', this.value)">
+              <option value="">Choisir une ville...</option>
+              ${villesList.map(v=>`<option value="${this.escapeHtml(v)}" ${d.ville===v?'selected':''}>${this.escapeHtml(v)}</option>`).join('')}
             </select>
           </div>
           <div class="form-row">
-            <label>Ville</label>
-            <select id="fldVille" onchange="App.setDraftLocation('ville', this.value)" ${!villes.length?'disabled':''}>
-              <option value="">Choisir...</option>
-              ${villes.map(v=>`<option value="${v}" ${d.ville===v?'selected':''}>${v}</option>`).join('')}
-            </select>
+            <label for="fldQuartier">Quartier *</label>
+            <input type="text" id="fldQuartier" value="${this.escapeHtml(d.quartier||'')}" placeholder="Ex : Almadies, Plateau, Médina..." oninput="App.state.postDraft.quartier=this.value">
           </div>
-          <div class="form-row">
-            <label>Quartier</label>
-            <select id="fldQuartier" onchange="App.setDraftLocation('quartier', this.value)" ${!quartiers.length?'disabled':''}>
-              <option value="">Choisir...</option>
-              ${quartiers.map(q=>`<option value="${q}" ${d.quartier===q?'selected':''}>${q}</option>`).join('')}
-            </select>
-          </div>
+        </div>
+        <div class="form-row">
+          <label for="fldWhatsapp">Numéro WhatsApp</label>
+          <input type="tel" id="fldWhatsapp" value="${this.escapeHtml(d.whatsapp||'')}" placeholder="Ex : +221 77 123 45 67" oninput="App.state.postDraft.whatsapp=this.value">
+          <p class="hint" style="margin:4px 0 0;">Les acheteurs pourront vous joindre directement via un bouton vert « Contacter sur WhatsApp ».</p>
         </div>
       `;
     } else if(d.step===4){
@@ -3328,6 +3384,11 @@ const App = {
       `;
     } else if(d.step===5){
       const cat = this.catById(d.category), sub = this.subById(d.category, d.subcategory);
+      const summaryMeta = [
+        d.etat ? 'État : ' + d.etat : '',
+        d.livraison_disponible ? '🚚 Livraison disponible' : '',
+        d.whatsapp ? 'WhatsApp : ' + d.whatsapp : ''
+      ].filter(Boolean).join(' · ');
       stepHtml = `
         <h3>5. Type de compte & récapitulatif</h3>
         <div class="radio-cards">
@@ -3341,9 +3402,9 @@ const App = {
         <div class="detail-card" style="margin-top:18px;background:var(--bg);">
           <p style="margin:0 0 6px;"><b>${this.escapeHtml(d.title)||'(Titre non renseigné)'}</b></p>
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">${cat?cat.name:''} ${sub?'› '+sub.name:''}</p>
-          <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${d.quartier||''} ${d.ville||''} ${d.region||''}</p>
+          <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${this.escapeHtml([d.quartier, d.ville, d.region].filter(Boolean).join(', '))}</p>
           <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}${d.attrs?.prixNegociable?' · Prix négociable':''}${d.attrs?.echangePossible?' · Échange possible':''}</p>
-          ${(d.attrs?.etatBien || d.attrs?.livraisonDisponible) ? `<p style="margin:6px 0 0;color:var(--text-muted);font-size:12.5px;">${[d.attrs?.etatBien ? 'État : '+d.attrs.etatBien : '', d.attrs?.livraisonDisponible ? 'Livraison : '+d.attrs.livraisonDisponible : ''].filter(Boolean).join(' · ')}</p>` : ''}
+          ${summaryMeta ? `<p style="margin:6px 0 0;color:var(--text-muted);font-size:12.5px;">${this.escapeHtml(summaryMeta)}</p>` : ''}
         </div>
         <p class="hint" style="margin-top:14px;">Vérification automatique instantanée à la publication : les annonces conformes aux règles d'Airbubess sont publiées immédiatement, sinon elles sont soumises à l'équipe de modération (« En attente »).</p>
         <div style="margin-top:12px;">${this.adWarningHTML()}</div>
@@ -3414,7 +3475,7 @@ const App = {
   },
   preserveGeneralAttrs(oldAttrs){
     const keep = {};
-    ['prixNegociable','echangePossible','etatBien','typeAnnonceur','livraisonDisponible'].forEach(k=>{
+    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','whatsapp'].forEach(k=>{
       if(oldAttrs && oldAttrs[k] !== undefined && oldAttrs[k] !== '') keep[k] = oldAttrs[k];
     });
     return keep;
@@ -3422,6 +3483,21 @@ const App = {
   pickCategory(id){ const d=this.state.postDraft; d.category=id; d.subcategory=null; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
   pickSubcategory(id){ const d=this.state.postDraft; d.subcategory=id; d.attrs=this.preserveGeneralAttrs(d.attrs); this.renderPostForm(); },
   setAttr(name,val){ if(!this.state.postDraft.attrs) this.state.postDraft.attrs={}; this.state.postDraft.attrs[name]=val; },
+  setDraftEtat(val){
+    const d = this.state.postDraft;
+    if(!d.attrs) d.attrs = {};
+    d.etat = val;
+    d.attrs.etat = val;
+    d.attrs.etatBien = val;
+  },
+  setDraftLivraison(checked){
+    const d = this.state.postDraft;
+    if(!d.attrs) d.attrs = {};
+    const flag = Boolean(checked);
+    d.livraison_disponible = flag;
+    d.attrs.livraison_disponible = flag;
+    d.attrs.livraisonDisponible = flag ? 'Oui' : 'Non';
+  },
   toggleAttrFlag(name, inputEl){
     if(!this.state.postDraft.attrs) this.state.postDraft.attrs={};
     this.state.postDraft.attrs[name] = Boolean(inputEl.checked);
@@ -3446,10 +3522,12 @@ const App = {
   toggleGratuit(checked){ this.state.postDraft.gratuit = checked; document.getElementById('priceRow').style.display = checked ? 'none':'block'; },
   setDraftLocation(level, val){
     const d = this.state.postDraft;
-    if(level==='region'){ d.region=val; d.ville=null; d.quartier=null; }
-    if(level==='ville'){ d.ville=val; d.quartier=null; }
-    if(level==='quartier'){ d.quartier=val; }
-    this.renderPostForm();
+    if(level==='ville'){
+      d.ville = val;
+      d.region = this.VILLE_REGION_MAP[val] || val || '';
+    }
+    if(level==='quartier'){ d.quartier = val; }
+    if(level==='region'){ d.region = val; }
   },
   async handleFiles(files){
     const d = this.state.postDraft;
@@ -3495,11 +3573,31 @@ const App = {
         d.title = document.getElementById('fldTitle').value.trim();
         d.description = document.getElementById('fldDesc').value.trim();
         d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
+        const etatEl = document.getElementById('fldEtat');
+        const livEl = document.getElementById('fldLivraisonDispo');
+        if(etatEl) this.setDraftEtat(etatEl.value);
+        if(livEl) this.setDraftLivraison(livEl.checked);
         if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
         if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
+        if(!d.etat){ this.toast("Merci d'indiquer l'état de l'article."); return; }
       }
-      if(d.step===3 && (!d.region || !d.ville || !d.quartier)){ this.toast('Merci de sélectionner région, ville et quartier.'); return; }
+      if(d.step===3){
+        const villeEl = document.getElementById('fldVille');
+        const quartierEl = document.getElementById('fldQuartier');
+        const waEl = document.getElementById('fldWhatsapp');
+        if(villeEl){ d.ville = villeEl.value.trim(); d.region = this.VILLE_REGION_MAP[d.ville] || d.region || ''; }
+        if(quartierEl) d.quartier = quartierEl.value.trim();
+        if(waEl) d.whatsapp = waEl.value.trim();
+        if(!d.ville || !d.quartier){ this.toast('Merci de sélectionner une ville et de renseigner le quartier.'); return; }
+        if(d.whatsapp){
+          const digits = d.whatsapp.replace(/\D+/g, '');
+          if(digits.length < 8 || digits.length > 15){
+            this.toast('Numéro WhatsApp invalide (ex : +221 77 123 45 67).');
+            return;
+          }
+        }
+      }
       if(d.step===4 && this.state.photoCompressing){ this.toast('⏳ Patientez pendant la compression des photos...'); return; }
       if(d.step===4 && d.photos.length===0){ this.toast('Ajoutez au moins une photo pour continuer.'); return; }
     }
@@ -3871,9 +3969,23 @@ const App = {
             cleanAttrs[k] = String(v).trim();
           }
         });
+        const cleanEtat = String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim();
+        const cleanLivraison = Boolean(d.livraison_disponible || rawAttrs.livraison_disponible || rawAttrs.livraisonDisponible === 'Oui');
+        const cleanWhatsapp = String(d.whatsapp || rawAttrs.whatsapp || '').trim();
+        const cleanVille = String(d.ville || '').trim();
+        const cleanQuartier = String(d.quartier || '').trim();
+        const cleanRegion = String(d.region || this.VILLE_REGION_MAP[cleanVille] || '').trim();
+
+        cleanAttrs.etat = cleanEtat;
+        cleanAttrs.etatBien = cleanEtat;
+        cleanAttrs.livraison_disponible = cleanLivraison;
+        cleanAttrs.livraisonDisponible = cleanLivraison ? 'Oui' : 'Non';
+        if(cleanWhatsapp) cleanAttrs.whatsapp = cleanWhatsapp;
+        else delete cleanAttrs.whatsapp;
         if(!cleanAttrs.typeAnnonceur){
           cleanAttrs.typeAnnonceur = d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier';
         }
+
         const payload = {
           title: cleanTitle,
           description: String(d.description || '').trim().slice(0, 5000),
@@ -3881,9 +3993,12 @@ const App = {
           gratuit: Boolean(d.gratuit),
           category: String(d.category || '').trim(),
           subcategory: String(d.subcategory || '').trim(),
-          region: String(d.region || '').trim(),
-          ville: String(d.ville || '').trim(),
-          quartier: String(d.quartier || '').trim(),
+          region: cleanRegion,
+          ville: cleanVille,
+          quartier: cleanQuartier,
+          etat: cleanEtat,
+          livraison_disponible: cleanLivraison,
+          whatsapp: cleanWhatsapp,
           photos: safePhotos,
           attrs: cleanAttrs
         };
@@ -3911,8 +4026,8 @@ const App = {
             const targetStatus = moderation.status === 'Validee' ? 'Validee' : 'En_attente';
             setPublishing(true, '⏳ Enregistrement dans Supabase...');
 
-            // Colonnes strictement alignées avec public.ads
-            const adRow = {
+            // Colonnes de base public.ads + attrs JSONB (contenant etat, livraison_disponible, whatsapp)
+            const baseAdRow = {
               id: this.sbGenId('ad'),
               title: payload.title,
               description: payload.description,
@@ -3930,25 +4045,41 @@ const App = {
               views: 0,
               attrs: payload.attrs
             };
-            let res = await this.sbRestFetch('/ads', {
+            // Essaie d'enregistrer aussi les colonnes dédiées (etat, livraison_disponible, whatsapp)
+            const adRow = {
+              ...baseAdRow,
+              etat: payload.etat,
+              livraison_disponible: payload.livraison_disponible,
+              whatsapp: payload.whatsapp
+            };
+            const tryInsert = async (rowObj) => this.sbRestFetch('/ads', {
               method:'POST',
               headers:{ 'Prefer':'return=representation' },
-              body: JSON.stringify(adRow)
+              body: JSON.stringify(rowObj)
             });
+            let res = await tryInsert(adRow);
 
-            // Repli de sécurité : si la politique RLS Supabase bloque l'insertion directe en 'Validee',
-            // on réessaie immédiatement en 'En_attente' afin de ne jamais perdre l'annonce du vendeur.
-            if(!res.ok && adRow.status === 'Validee'){
-              const rlsObj = (res.data && typeof res.data === 'object') ? res.data : {};
-              const rlsMsg = String(rlsObj.message || rlsObj.details || rlsObj.hint || '').toLowerCase();
-              const rlsCode = String(rlsObj.code || '');
-              if(res.status === 403 || rlsCode === '42501' || rlsMsg.includes('row-level security')){
-                adRow.status = 'En_attente';
-                res = await this.sbRestFetch('/ads', {
-                  method:'POST',
-                  headers:{ 'Prefer':'return=representation' },
-                  body: JSON.stringify(adRow)
-                });
+            // Repli schéma compact : si la table public.ads n'a pas encore les colonnes top-level
+            // etat / livraison_disponible / whatsapp, on réessaie immédiatement via baseAdRow (attrs JSONB).
+            if(!res.ok){
+              const errObj0 = (res.data && typeof res.data === 'object') ? res.data : {};
+              const errMsg0 = String(errObj0.message || errObj0.details || errObj0.hint || '').toLowerCase();
+              const errCode0 = String(errObj0.code || '');
+              if(errCode0 === 'PGRST204' || errMsg0.includes('could not find') || (errMsg0.includes('column') && (errMsg0.includes('etat') || errMsg0.includes('livraison_disponible') || errMsg0.includes('whatsapp')))){
+                res = await tryInsert(baseAdRow);
+                if(!res.ok && baseAdRow.status === 'Validee'){
+                  const rlsObj = (res.data && typeof res.data === 'object') ? res.data : {};
+                  const rlsMsg = String(rlsObj.message || rlsObj.details || rlsObj.hint || '').toLowerCase();
+                  if(res.status === 403 || String(rlsObj.code || '') === '42501' || rlsMsg.includes('row-level security')){
+                    baseAdRow.status = 'En_attente';
+                    res = await tryInsert(baseAdRow);
+                  }
+                }
+              } else if(adRow.status === 'Validee'){
+                if(res.status === 403 || errCode0 === '42501' || errMsg0.includes('row-level security')){
+                  adRow.status = 'En_attente';
+                  res = await tryInsert(adRow);
+                }
               }
             }
 

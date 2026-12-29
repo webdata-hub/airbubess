@@ -222,6 +222,28 @@ nav.category-nav a:hover{opacity:1;background:rgba(255,255,255,.12);}
 .badge.urgent{background:var(--urgent);}
 .badge.pro{background:var(--pro);}
 .badge.gratuit{background:var(--accent);}
+.badge.livraison{background:#0B7A44;}
+.ad-card-chips{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px;}
+.ad-chip-etat{
+  display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;
+  background:#EEF4FA;color:#1E3A5F;border:1px solid #D5E2EE;
+}
+.detail-price-tag.is-delivery{
+  background:#ECFDF5;color:#065F46;border:1px solid #A7F3D0;
+}
+.whatsapp-contact-btn{
+  display:flex;align-items:center;justify-content:center;gap:8px;width:100%;
+  padding:12px 14px;border-radius:8px;border:none;
+  background:#25D366;color:#fff;font-weight:800;font-size:14px;text-decoration:none;
+  box-shadow:0 4px 12px rgba(37,211,102,.28);transition:background .15s, transform .15s;
+}
+.whatsapp-contact-btn:hover{background:#1EBE5A;transform:translateY(-1px);}
+.whatsapp-contact-btn svg{flex-shrink:0;}
+.post-delivery-check{
+  padding:10px 12px;border:1.5px solid var(--border);border-radius:10px;background:#FAFCFF;
+  cursor:pointer;display:inline-flex;
+}
+.post-delivery-check:has(input:checked){border-color:#0B7A44;background:#ECFDF5;color:#065F46;}
 .ad-card .body{padding:10px 12px 12px;flex:1;display:flex;flex-direction:column;}
 .ad-card .price{font-size:16px;font-weight:800;color:var(--secondary);margin:0 0 4px;}
 .ad-card .title{font-size:13.5px;font-weight:600;margin:0 0 6px;line-height:1.3;
