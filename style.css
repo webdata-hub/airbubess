@@ -1056,6 +1056,125 @@ body.ai-open .toast-wrap{bottom:auto;top:96px;}
   .adm-banner-preview{width:100px;min-width:100px;height:70px;font-size:26px;}
   .adm-banner-actions{max-width:none;justify-content:flex-start;}
 }
+
+/* ---------- BANNIÈRES PUB PARTENAIRES (image pleine + placeholder WhatsApp) ---------- */
+.partner-banner.pb-pub-slot,
+.partner-carousel.pb-pub-slot{
+  padding:0;background:#0F2A48;cursor:pointer;position:relative;overflow:hidden;
+  transition:transform .18s ease, box-shadow .18s ease;
+}
+.partner-banner.pb-pub-slot:hover,
+.partner-carousel.pb-pub-slot:hover{
+  transform:translateY(-2px);box-shadow:0 10px 24px rgba(15,42,72,.18);
+}
+.partner-banner.pb-pub-slot::after,
+.partner-carousel.pb-pub-slot::before,
+.partner-carousel.pb-pub-slot::after{display:none;}
+.pb-pub-img{
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;display:block;
+}
+.pb-pub-scrim{
+  position:absolute;left:0;right:0;bottom:0;height:44%;
+  background:linear-gradient(180deg,transparent,rgba(8,18,32,.68));pointer-events:none;z-index:1;
+}
+.pb-pub-caption{
+  position:absolute;left:12px;right:12px;bottom:12px;z-index:2;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;pointer-events:none;
+}
+.partner-carousel.pb-pub-slot .pb-pub-caption{bottom:28px;left:16px;right:16px;}
+.pb-pub-name{
+  color:#fff;font-size:13px;font-weight:800;text-shadow:0 1px 4px rgba(0,0,0,.45);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.pb-pub-cta-mini{
+  flex-shrink:0;background:rgba(255,255,255,.94);color:#0F2A48;font-size:10.5px;font-weight:800;
+  padding:4px 10px;border-radius:999px;
+}
+
+/* Bannière par défaut : « Votre publicité ici » → WhatsApp Airbubess */
+.partner-banner.pb-placeholder,
+.partner-carousel.pb-placeholder{
+  cursor:pointer;position:relative;overflow:hidden;padding:16px 14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  background:linear-gradient(135deg,#0B4F6C 0%,#1565C0 55%,#0B7A44 100%);
+  border:1.5px dashed rgba(255,255,255,.42);color:#fff;
+  transition:transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.partner-banner.pb-placeholder:hover,
+.partner-carousel.pb-placeholder:hover{
+  transform:translateY(-2px);box-shadow:0 10px 26px rgba(11,79,108,.26);border-color:rgba(255,255,255,.85);
+}
+.partner-banner.pb-placeholder::after{display:none;}
+.pb-ph-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.32);
+  color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
+  padding:3px 9px;border-radius:999px;margin-bottom:8px;position:relative;z-index:1;
+}
+.pb-ph-title{
+  font-size:16px;font-weight:800;line-height:1.2;margin:0 0 5px;position:relative;z-index:1;
+  text-shadow:0 1px 4px rgba(0,0,0,.22);
+}
+.partner-carousel.pb-placeholder .pb-ph-title{font-size:21px;}
+.pb-ph-sub{
+  font-size:11.5px;line-height:1.35;color:rgba(255,255,255,.92);margin:0 0 10px;
+  max-width:440px;position:relative;z-index:1;
+}
+.partner-carousel.pb-placeholder .pb-ph-sub{font-size:13px;margin-bottom:12px;}
+.pb-ph-cta{
+  display:inline-flex;align-items:center;gap:6px;position:relative;z-index:1;
+  background:#25D366;color:#0B2E1A;font-size:11.5px;font-weight:800;
+  padding:6px 13px;border-radius:999px;box-shadow:0 4px 12px rgba(0,0,0,.2);
+}
+.partner-carousel.pb-placeholder .pb-ph-cta{font-size:12.5px;padding:7px 16px;}
+@media (max-width:640px){
+  .partner-banner.pb-placeholder{padding:12px 10px;min-height:145px;}
+  .pb-ph-title{font-size:13.5px;}
+  .partner-carousel.pb-placeholder .pb-ph-title{font-size:16.5px;}
+  .pb-ph-sub{font-size:10.5px;margin-bottom:8px;}
+  .partner-carousel.pb-placeholder .pb-ph-sub{font-size:11.5px;margin-bottom:9px;}
+  .pb-ph-cta{font-size:10.5px;padding:5px 11px;}
+  .partner-carousel.pb-pub-slot .pb-pub-caption{bottom:24px;}
+  .pb-pub-name{font-size:11.5px;}
+}
+
+/* ---------- ADMIN : ONGLETS « BANNIÈRES PUB » ---------- */
+.pub-bn-card{
+  background:#F8FBFE;border:1px solid #DCE7F2;border-radius:14px;padding:16px;margin:12px 0 18px;
+}
+.pub-bn-card h4{margin:0 0 12px;font-size:15px;color:#0F2A48;}
+.pub-bn-preview-wrap{
+  margin-top:8px;border:1.5px dashed #C7D8EA;border-radius:10px;padding:10px;background:#fff;
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.pub-bn-preview-img{
+  width:180px;height:100px;object-fit:cover;border-radius:8px;box-shadow:0 3px 10px rgba(15,42,72,.12);
+}
+.pub-bn-file-meta{font-size:12px;color:#4A6076;line-height:1.4;}
+.pub-bn-kpis{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 14px;
+}
+.pub-bn-kpi{
+  background:#fff;border:1px solid #E3EDF5;border-radius:10px;padding:10px 12px;text-align:center;
+}
+.pub-bn-kpi b{display:block;font-size:20px;color:#0F2A48;}
+.pub-bn-kpi span{font-size:11.5px;color:#5B6B7B;}
+.slot-pill.left{background:#E8F5E9;color:#1B5E20;}
+.slot-pill.center{background:#FFF3E0;color:#E65100;}
+.slot-pill.right{background:#F3E5F5;color:#6A1B9A;}
+.state-pill.expired{background:#ECEFF1;color:#455A64;}
+.clicks-pill{
+  font-size:11px;font-weight:800;padding:2px 9px;border-radius:999px;
+  background:#E3F2FD;color:#0D47A1;white-space:nowrap;
+}
+.adm-banner-actions button.confirm-del{
+  background:#C0392B;color:#fff;border-color:#C0392B;font-weight:700;
+}
+.adm-banner-actions button.confirm-del:hover{background:#A93226;}
+@media (max-width:640px){
+  .pub-bn-kpis{grid-template-columns:1fr 1fr 1fr;}
+  .adm-form-grid{grid-template-columns:1fr;}
+}
 /* ===== SIMULATEUR DE CRÉDIT (détail annonces immobilier / véhicules) ===== */
 .credit-sim{background:#fff;border:1px solid #E3EAF2;border-radius:14px;padding:16px;margin-top:16px;box-shadow:0 4px 14px rgba(15,42,72,.06);}
 .cs-head{display:flex;justify-content:space-between;align-items:center;gap:8px;}

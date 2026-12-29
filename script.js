@@ -321,6 +321,16 @@ const App = {
     pendingChatId: null, // conversation à ouvrir après connexion (clic sur notification)
     recoveryToken: null, // jeton Supabase Auth temporaire (type=recovery)
     banners: null,       // bannières partenaires/sponsors chargées depuis le serveur (gérables dans l'admin)
+    pubBanners: null,    // bannières publicitaires partenaires (table Supabase public.banners)
+    pubBannerLoaded: false,
+    pubBannerAdminList: null,
+    pubBannerAdminLoading: false,
+    pubBannerAdminError: null,
+    pubBannerFile: null,
+    pubBannerPreview: null,
+    pubBannerUploading: false,
+    pubBannerDeleteConfirm: null,
+    pubBannerFormDraft: null,
     bnEditorId: null,    // bannière en cours d'édition dans l'admin (null = création)
     bnImgDraft: null,    // image (dataURL) en attente d'enregistrement dans l'éditeur de bannière
     bnVideoDraft: null,  // vidéo (dataURL) en attente d'enregistrement dans l'éditeur de bannière
@@ -1119,6 +1129,7 @@ const App = {
             }
           }).catch(()=>{}));
         }
+        missing.push(this.loadPubBanners(true).catch(()=>{}));
         if(missing.length) await Promise.all(missing);
         this._publicAdsFetchedAt = Date.now();
         this.route();
@@ -1654,160 +1665,221 @@ const App = {
     sel.innerHTML = (withAll ? '<option value="">Tout le Sénégal</option>' : '') +
       Object.keys(REGIONS).map(r=>`<option value="${r}">${r}</option>`).join('');
   },
-  /* ---------- BANNIÈRES PARTENAIRES (publicité — gérées depuis l'espace admin) ---------- */
-  /* Liste de secours si le serveur ne répond pas : les partenaires d'origine */
-  fallbackBanners(){
-    return PARTNERS.map(p=>({ ...p, img:null, link:'', slot: p.id==='wave' ? 'gauche' : (p.id==='orange' ? 'droit' : 'carrousel'), active:true }));
+  /* ---------- BANNIÈRES PUB PARTENAIRES (connectées à Supabase public.banners) ---------- */
+  sanitizeBannerUrl(raw){
+    const s = String(raw || '').trim();
+    if(!s) return '';
+    return /^(https?:\/\/|mailto:|tel:)/i.test(s) ? s : '';
   },
-  /* Bannières actives, triées (les inactives ne s'affichent nulle part) */
-  bannerPool(){
-    return (this.state.banners || []).filter(p=>p.active);
+  sanitizeBannerImageUrl(raw){
+    const s = String(raw || '').trim();
+    if(!s) return '';
+    return /^(https?:\/\/|data:image\/)/i.test(s) ? s : '';
   },
-  /* Dégradé : couleurs admin si définies, sinon champ gradient historique */
-  bannerGrad(p){
-    return (p.c1 && p.c2) ? `linear-gradient(120deg,${p.c1},${p.c2})` : (p.gradient || 'linear-gradient(120deg,#1565C0,#0B7A44)');
-  },
-  /* Charge les bannières directement depuis Supabase (ou secours local hors ligne) */
-  async loadBanners(){
-    if(this.isDirectSupabaseReady()){
-      try{
-        const map = await this.sbFetchAppConfig();
-        if(map && Object.prototype.hasOwnProperty.call(map, 'banners') && Array.isArray(map.banners)){
-          this.sbApplyAppConfigMap(map);
-          this._appConfigFetchedAt = Date.now();
-        } else if(!(this._appConfigLoadedKeys instanceof Set && this._appConfigLoadedKeys.has('banners'))){
-          const list = await this.sbFetchBanners(false);
-          if(Array.isArray(list) && list.length) this.state.banners = list;
-        }
-      }catch(e){ /* hors ligne : valeurs de secours */ }
-    } else {
-      try{
-        const r = await fetch('/api/banners', { cache:'no-store' });
-        const d = await r.json();
-        if(d && d.ok && Array.isArray(d.banners) && d.banners.length) this.state.banners = d.banners;
-      }catch(e){ /* hors ligne : valeurs de secours */ }
+  getAirbubessWhatsAppUrl(message){
+    const text = encodeURIComponent(message || "Bonjour Airbubess, je souhaite réserver une bannière publicitaire sur la page d'accueil.");
+    const st = this.state.siteSettings || this.FALLBACK_SITE || {};
+    const waCfg = String(st.social && st.social.whatsapp ? st.social.whatsapp : '').trim();
+    if(waCfg){
+      if(/^https?:\/\/(wa\.me|api\.whatsapp\.com)/i.test(waCfg)){
+        const sep = waCfg.includes('?') ? '&' : '?';
+        return waCfg.includes('text=') ? waCfg : `${waCfg}${sep}text=${text}`;
+      }
+      const digits = waCfg.replace(/\D+/g, '');
+      if(digits.length >= 8){
+        const normalized = digits.length === 9 ? '221' + digits : digits;
+        return `https://wa.me/${normalized}?text=${text}`;
+      }
     }
-    if(this.state.banners === null || this.state.banners === undefined) this.state.banners = this.fallbackBanners();
-    const view = (location.hash.replace('#','') || 'home').split(':')[0].replace(/^\//,'');
-    if(view==='home') this.renderPartnerBanners();
+    const contactDigits = String(st.footerContact || '').replace(/\D+/g, '');
+    const match = contactDigits.match(/221\d{9}|\d{9}/);
+    const phone = match ? (match[0].length === 9 ? '221' + match[0] : match[0]) : '221770000000';
+    return `https://wa.me/${phone}?text=${text}`;
   },
-  /* Clic sur une bannière → site du partenaire (nouvel onglet) */
-  attachBannerLink(el, p){
-    if(!el) return;
-    if(p && p.link){
-      el.style.cursor = 'pointer';
-      el.onclick = ()=>window.open(p.link, '_blank', 'noopener');
-    } else { el.style.cursor = ''; el.onclick = null; }
+  sbMapPubBanner(b){
+    if(!b || typeof b !== 'object') return null;
+    const rawPos = String(b.position || '').toLowerCase().trim();
+    const position = ['left','center','right'].includes(rawPos) ? rawPos : '';
+    if(!position) return null;
+    return {
+      id: String(b.id || ''),
+      title: String(b.title || b.name || '').trim(),
+      imageUrl: this.sanitizeBannerImageUrl(b.image_url || b.img || ''),
+      linkUrl: this.sanitizeBannerUrl(b.link_url || b.link || ''),
+      position,
+      isActive: b.is_active !== false,
+      expiresAt: b.expires_at || null,
+      clicksCount: Number(b.clicks_count || 0),
+      createdAt: b.created_at || null
+    };
+  },
+  isPubBannerExpired(b){
+    if(!b || !b.expiresAt) return false;
+    const ts = new Date(b.expiresAt).getTime();
+    return Number.isFinite(ts) && ts <= Date.now();
+  },
+  isPubBannerActive(b){
+    return Boolean(b && b.isActive && !this.isPubBannerExpired(b) && ['left','center','right'].includes(b.position));
+  },
+  fallbackBanners(){
+    return [];
+  },
+  bannerPool(){
+    return (this.state.pubBanners || []).filter(b=>this.isPubBannerActive(b));
+  },
+  async loadPubBanners(skipRender = false){
+    if(!this.isDirectSupabaseReady()){
+      this.state.pubBanners = [];
+      this.state.pubBannerLoaded = true;
+      if(!skipRender) this.renderPartnerBanners();
+      return [];
+    }
+    try{
+      const res = await this.sbRestFetch('/banners?select=*&position=in.(left,center,right)&is_active=eq.true&order=created_at.desc', { method:'GET' }, false);
+      if(res.ok && Array.isArray(res.data)){
+        this.state.pubBanners = res.data.map(b=>this.sbMapPubBanner(b)).filter(Boolean);
+        this.state.pubBannerLoaded = true;
+      } else if(!this.state.pubBannerLoaded){
+        this.state.pubBanners = [];
+        this.state.pubBannerLoaded = true;
+      }
+    }catch(e){
+      if(!this.state.pubBannerLoaded){
+        this.state.pubBanners = [];
+        this.state.pubBannerLoaded = true;
+      }
+    }
+    if(!skipRender){
+      const view = (location.hash.replace('#','') || 'home').split(':')[0].replace(/^\//,'');
+      if(view==='home') this.renderPartnerBanners();
+    }
+    return this.state.pubBanners;
+  },
+  async loadBanners(){
+    return this.loadPubBanners(false);
+  },
+  onPubBannerClick(bannerId, rawUrl){
+    const url = this.sanitizeBannerUrl(rawUrl);
+    if(bannerId){
+      const list = this.state.pubBanners || [];
+      const found = list.find(b=>String(b.id)===String(bannerId));
+      if(found) found.clicksCount = Number(found.clicksCount || 0) + 1;
+      const admList = this.state.pubBannerAdminList || [];
+      const foundAdm = admList.find(b=>String(b.id)===String(bannerId));
+      if(foundAdm) foundAdm.clicksCount = Number(foundAdm.clicksCount || 0) + 1;
+      if(this.isDirectSupabaseReady()){
+        this.sbRpc('increment_banner_click', { p_banner_id: String(bannerId) }).catch(()=>{});
+      }
+    }
+    if(url){
+      window.open(url, '_blank', 'noopener');
+    }
+  },
+  openPubPlaceholderWhatsApp(slotLabel){
+    const url = this.getAirbubessWhatsAppUrl(`Bonjour Airbubess, je souhaite annoncer sur l'emplacement publicitaire « ${slotLabel} » de la page d'accueil.`);
+    window.open(url, '_blank', 'noopener');
+  },
+  pubPlaceholderHTML(slot){
+    const slotLabel = slot === 'left' ? 'Gauche' : (slot === 'right' ? 'Droite' : 'Centre');
+    const safeLabel = this.escapeHtml(slotLabel);
+    return `
+      <span class="pb-ph-badge">📢 Espace pub · ${safeLabel}</span>
+      <div class="pb-ph-title">Votre publicité ici</div>
+      <p class="pb-ph-sub">Touchez des milliers d'acheteurs sur Airbubess</p>
+      <span class="pb-ph-cta">💬 Réserver sur WhatsApp</span>
+    `;
+  },
+  pubBannerMediaHTML(b, withTag){
+    const title = this.escapeHtml(b.title || 'Partenaire Airbubess');
+    const img = b.imageUrl
+      ? `<img class="pb-pub-img" src="${this.escapeHtml(b.imageUrl)}" alt="${title}" loading="lazy">`
+      : '';
+    return `
+      ${withTag ? '<span class="pb-tag">Sponsorisé</span>' : ''}
+      ${img}
+      <div class="pb-pub-scrim"></div>
+      <div class="pb-pub-caption">
+        <span class="pb-pub-name">${title}</span>
+        ${b.linkUrl ? '<span class="pb-pub-cta-mini">Voir →</span>' : ''}
+      </div>
+    `;
   },
   startPartnerBanner(){
     this.renderPartnerBanners();
-    this.loadBanners();
+    this.loadPubBanners(false);
     this.loadCreditPartners();
     setInterval(()=>{
-      const pool = this.bannerPool().filter(p=>p.slot==='carrousel');
-      if(!pool.length) return; // carrousel vide : rien à faire défiler
-      this.state.partnerIndex = (this.state.partnerIndex+1) % pool.length;
+      const pool = this.bannerPool().filter(b=>b.position==='center');
+      if(pool.length <= 1) return;
+      this.state.partnerIndex = (this.state.partnerIndex + 1) % pool.length;
       this.renderPartnerCarousel();
     }, 4500);
   },
-  /* Attributs communs des vidéos publicitaires (lecture auto, muette, en boucle) */
-  BN_VID_ATTRS: 'autoplay muted loop playsinline disablepictureinpicture',
-
-  /* Média de fond d'une bannière en mode plein : vidéo, image ou grand emoji */
-  bannerFullMedia(p){
-    if(p.video) return `<video class="pb-video-bg" src="${p.video}" ${this.BN_VID_ATTRS}></video>`;
-    if(p.img) return `<img class="pb-video-bg" src="${p.img}" alt="${this.escapeHtml(p.name)}">`;
-    if(p.icon) return `<div class="pb-emoji-full">${p.icon}</div>`;
-    return '';
-  },
-
-  /* Pastille blanche (aucun dégradé) : nom + bouton, lisible sur n'importe quel média */
-  bannerChipHTML(p){
-    return `<div class="pb-media-chip"><span class="pb-chip-name">${this.escapeHtml(p.name)}</span><span class="pb-chip-cta">${this.escapeHtml(p.cta)}</span></div>`;
-  },
-
-  /* Visuel d'une bannière : plein format SANS dégradé (choix admin) ou médaillon sur dégradé */
-  bannerIsFull(p){ return p.bgMode === 'media'; },
-
-  partnerSquareHTML(p){
-    const full = this.bannerIsFull(p);
-    let inner;
-    if(full){
-      inner = this.bannerFullMedia(p) + this.bannerChipHTML(p);
-    } else if(p.video){
-      inner = `<div class="pb-emoji pb-has-img pb-has-video"><video src="${p.video}" ${this.BN_VID_ATTRS}></video></div>`;
-    } else if(p.img){
-      inner = `<div class="pb-emoji pb-has-img"><img src="${p.img}" alt="${this.escapeHtml(p.name)}"></div>`;
-    } else {
-      inner = p.icon ? `<div class="pb-emoji">${p.icon}</div>` : '';
-    }
-    return `
-      <span class="pb-tag">Sponsorisé</span>
-      ${inner}
-      ${full ? '' : `<div class="pb-info">
-        <span class="pb-name">${this.escapeHtml(p.name)}</span>
-        <span class="pb-text">${this.escapeHtml(p.tagline)}</span>
-        <span class="pb-cta">${this.escapeHtml(p.cta)}</span>
-      </div>`}`;
-  },
   renderPartnerBanners(){
-    const left = document.getElementById('partnerLeft');
-    const right = document.getElementById('partnerRight');
-    const carousel = document.getElementById('partnerCarousel');
+    const leftEl = document.getElementById('partnerLeft');
+    const rightEl = document.getElementById('partnerRight');
     const zone = document.getElementById('bannerZone');
-    const act = this.bannerPool();
-    const pool = act.filter(p=>p.slot==='carrousel');
-    const leftB  = act.find(p=>p.slot==='gauche') || pool[0] || act[0];
-    const rightB = act.find(p=>p.slot==='droit')  || pool[pool.length-1] || act[act.length-1];
-    if(left){
-      if(leftB){ const full = this.bannerIsFull(leftB); left.style.display=''; left.innerHTML = this.partnerSquareHTML(leftB); left.classList.toggle('pb-full-media', full); left.style.background = full ? '#0A0F1A' : this.bannerGrad(leftB); this.attachBannerLink(left, leftB); }
-      else left.style.display='none';
-    }
-    if(right){
-      if(rightB){ const full = this.bannerIsFull(rightB); right.style.display=''; right.innerHTML = this.partnerSquareHTML(rightB); right.classList.toggle('pb-full-media', full); right.style.background = full ? '#0A0F1A' : this.bannerGrad(rightB); this.attachBannerLink(right, rightB); }
-      else right.style.display='none';
-    }
-    // Adaptation de la grille selon ce qui est réellement affiché
+    const active = this.bannerPool();
+    const leftBanner = active.find(b=>b.position==='left') || null;
+    const rightBanner = active.find(b=>b.position==='right') || null;
+
     if(zone){
-      zone.classList.toggle('no-carousel', !pool.length && !!(leftB || rightB));
-      zone.classList.toggle('only-carousel', !leftB && !rightB && !!pool.length);
-      zone.style.display = (leftB || rightB || pool.length) ? '' : 'none';
+      zone.classList.remove('no-carousel', 'only-carousel');
+      zone.style.display = '';
     }
+
+    const renderSquare = (el, banner, slot)=>{
+      if(!el) return;
+      el.style.display = '';
+      el.style.background = '';
+      el.classList.remove('pb-full-media', 'pb-pub-slot', 'pb-placeholder');
+      if(banner){
+        el.classList.add('pb-pub-slot');
+        el.setAttribute('aria-label', banner.title || 'Publicité partenaire');
+        el.innerHTML = this.pubBannerMediaHTML(banner, true);
+        el.style.cursor = banner.linkUrl ? 'pointer' : 'default';
+        el.onclick = ()=> this.onPubBannerClick(banner.id, banner.linkUrl);
+      } else {
+        const label = slot === 'left' ? 'Gauche' : 'Droite';
+        el.classList.add('pb-placeholder');
+        el.setAttribute('aria-label', 'Votre publicité ici — Réserver sur WhatsApp');
+        el.innerHTML = this.pubPlaceholderHTML(slot);
+        el.style.cursor = 'pointer';
+        el.onclick = ()=> this.openPubPlaceholderWhatsApp(label);
+      }
+    };
+
+    renderSquare(leftEl, leftBanner, 'left');
+    renderSquare(rightEl, rightBanner, 'right');
     this.renderPartnerCarousel();
   },
   renderPartnerCarousel(){
     const el = document.getElementById('partnerCarousel');
     if(!el) return;
-    const act = this.bannerPool();
-    const pool = act.filter(p=>p.slot==='carrousel');
-    const list = pool.length ? pool : act; // carrousel vide : on fait défiler toutes les bannières actives
-    if(!list.length){ el.style.display='none'; return; }
-    el.style.display='';
+    const list = this.bannerPool().filter(b=>b.position==='center');
+    el.style.display = '';
+    el.style.background = '';
+    el.classList.remove('pb-full-media', 'pb-pub-slot', 'pb-placeholder');
+
+    if(!list.length){
+      el.classList.add('pb-placeholder');
+      el.setAttribute('aria-label', 'Votre publicité ici — Réserver sur WhatsApp');
+      el.innerHTML = this.pubPlaceholderHTML('center');
+      el.style.cursor = 'pointer';
+      el.onclick = ()=> this.openPubPlaceholderWhatsApp('Centre');
+      return;
+    }
+
     if(this.state.partnerIndex >= list.length) this.state.partnerIndex = 0;
-    const p = list[this.state.partnerIndex % list.length];
-    const full = this.bannerIsFull(p);
-    el.classList.toggle('pb-full-media', full);
-    el.style.background = full ? '#0A0F1A' : this.bannerGrad(p);
-    this.attachBannerLink(el, p);
-    const visual = full ? '' : (
-      p.video
-        ? `<div class="pb-visual pb-has-img pb-has-video"><video src="${p.video}" ${this.BN_VID_ATTRS}></video></div>`
-        : (p.img
-          ? `<div class="pb-visual pb-has-img"><img src="${p.img}" alt="${this.escapeHtml(p.name)}"></div>`
-          : (p.icon ? `<div class="pb-visual">${p.icon}</div>` : ''))
-    );
-    el.innerHTML = `
-      <span class="pb-tag">Sponsorisé</span>
-      ${full ? this.bannerFullMedia(p) + this.bannerChipHTML(p) : ''}
-      ${full ? '' : `<div class="pb-slide">
-        <div class="pb-text">
-          <div class="pb-title">${this.escapeHtml(p.name)}</div>
-          <p>${this.escapeHtml(p.tagline)}</p>
-          <span class="pb-cta">${this.escapeHtml(p.cta)}</span>
-        </div>
-        ${visual}
-      </div>`}
-      <div class="pb-dots">${list.map((_,d)=>`<span class="${d===this.state.partnerIndex?'active':''}" title="${this.escapeHtml(list[d].name)}" onclick="event.stopPropagation();App.goPartnerSlide(${d})"></span>`).join('')}</div>`;
+    const b = list[this.state.partnerIndex % list.length];
+    el.classList.add('pb-pub-slot');
+    el.setAttribute('aria-label', b.title || 'Publicité partenaire');
+    el.style.cursor = b.linkUrl ? 'pointer' : 'default';
+    el.onclick = ()=> this.onPubBannerClick(b.id, b.linkUrl);
+    const dots = list.length > 1
+      ? `<div class="pb-dots">${list.map((_,d)=>`<span class="${d===this.state.partnerIndex?'active':''}" title="${this.escapeHtml(list[d].title||'Bannière')}" onclick="event.stopPropagation();App.goPartnerSlide(${d})"></span>`).join('')}</div>`
+      : '';
+    el.innerHTML = this.pubBannerMediaHTML(b, true) + dots;
   },
   goPartnerSlide(i){ this.state.partnerIndex = i; this.renderPartnerCarousel(); },
 
@@ -4688,7 +4760,10 @@ const App = {
     if(this.isDirectSupabaseReady() && this.state.adminToken && (tab === 'annonces' || tab === 'overview')){
       this.refreshAdminAds(false);
     }
-    if(this.isDirectSupabaseReady() && ['bannieres','credit','youtube','site','parametres'].includes(tab)){
+    if(this.isDirectSupabaseReady() && this.state.adminToken && tab === 'bannieres' && !this.state.pubBannerAdminLoading && this.state.pubBannerAdminList === null){
+      this.loadAdminPubBanners(false);
+    }
+    if(this.isDirectSupabaseReady() && ['credit','youtube','site','parametres'].includes(tab)){
       this.refreshAppConfig(false);
     }
     const ads = this.state.ads;
@@ -4712,7 +4787,7 @@ const App = {
           <button class="btn-primary" onclick="App.state.adminAdFilter='En_attente'; App.go('admin','annonces')">✅ Modérer ${pending} annonce${pending>1?'s':''} en attente</button>
           <button class="btn-secondary" onclick="App.go('admin','statistiques')">📈 Statistiques détaillées</button>
           <button class="btn-secondary" onclick="App.go('admin','signalements')">🚩 Signalements (${reports.length})</button>
-          <button class="btn-secondary" onclick="App.go('admin','bannieres')">📣 Bannières & partenaires</button>
+          <button class="btn-secondary" onclick="App.go('admin','bannieres')">📣 Bannières Pub</button>
           <button class="btn-secondary" onclick="App.go('admin','credit')">🏦 Simulateur de crédit</button>
           <button class="btn-secondary" onclick="App.go('admin','youtube')">▶️ Bannière YouTube</button>
           <button class="btn-secondary" onclick="App.go('admin','site')">🎨 Site & Footer</button>
@@ -4800,7 +4875,7 @@ const App = {
           <button class="admin-nav-btn ${tab==='statistiques'?'active':''}" onclick="App.go('admin','statistiques')">📈 Statistiques</button>
           <button class="admin-nav-btn ${tab==='messages'?'active':''}" onclick="App.go('admin','messages')">💬 Messages${this.state.chats.length?` <span class="badge-count-inline">${this.state.chats.length}</span>`:''}</button>
           <button class="admin-nav-btn ${tab==='signalements'?'active':''}" onclick="App.go('admin','signalements')">🚩 Signalements${reports.length?` <span class="badge-count-inline">${reports.length}</span>`:''}</button>
-          <button class="admin-nav-btn ${tab==='bannieres'?'active':''}" onclick="App.go('admin','bannieres')">📣 Bannières & Partenaires</button>
+          <button class="admin-nav-btn ${tab==='bannieres'?'active':''}" onclick="App.go('admin','bannieres')">📣 Bannières Pub</button>
           <button class="admin-nav-btn ${tab==='credit'?'active':''}" onclick="App.go('admin','credit')">🏦 Partenaires Crédit</button>
           <button class="admin-nav-btn ${tab==='youtube'?'active':''}" onclick="App.go('admin','youtube')">▶️ Chaîne YouTube</button>
           <button class="admin-nav-btn ${tab==='site'?'active':''}" onclick="App.go('admin','site')">🎨 Site & Footer</button>
@@ -5477,98 +5552,345 @@ const App = {
     return token ? { 'Content-Type':'application/json', 'Authorization':'Bearer '+token } : null;
   },
 
+  async loadAdminPubBanners(force = true){
+    if(!this.isDirectSupabaseReady() || !this.state.adminToken) return;
+    if(this.state.pubBannerAdminLoading && !force) return;
+    this.state.pubBannerAdminLoading = true;
+    this.state.pubBannerAdminError = null;
+    try{
+      const res = await this.sbRpc('admin_list_pub_banners', { p_token: this.state.adminToken });
+      if(res.ok && res.data && res.data.ok === true && Array.isArray(res.data.banners)){
+        this.state.pubBannerAdminList = res.data.banners.map(b=>this.sbMapPubBanner(b)).filter(Boolean);
+        this.state.pubBannerAdminError = null;
+      } else {
+        if(!this.handleAdminRpcUnauthorized(res)){
+          this.state.pubBannerAdminList = [];
+          this.state.pubBannerAdminError = "Table/RPC bannières introuvable : exécutez le script SQL « supabase/banners_pub.sql » dans Supabase SQL Editor (" + this.formatAdminConfigErrorDetail(res) + ").";
+        }
+      }
+    }catch(e){
+      this.state.pubBannerAdminList = [];
+      this.state.pubBannerAdminError = "Impossible de contacter Supabase pour charger les bannières publicitaires.";
+    } finally {
+      this.state.pubBannerAdminLoading = false;
+      if(this.state.adminAuthed && this.state.adminTab === 'bannieres'){
+        this.renderAdmin('bannieres');
+      }
+    }
+  },
+  async uploadBannerImageToStorage(file){
+    const cfg = this.getSupabaseConfig();
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey || !file){
+      return { url: null, usedFallback: true, reason: 'supabase_not_configured' };
+    }
+    const extRaw = (file.name && file.name.includes('.')) ? file.name.split('.').pop().toLowerCase() : 'jpg';
+    const ext = ['jpg','jpeg','png','webp','gif'].includes(extRaw) ? extRaw : 'jpg';
+    const safeName = `banner_${Date.now()}_${Math.random().toString(36).slice(2, 9)}.${ext}`;
+    try{
+      const res = await fetch(`${cfg.supabaseUrl}/storage/v1/object/banners/${safeName}`, {
+        method: 'POST',
+        headers: {
+          'apikey': cfg.supabaseAnonKey,
+          'Authorization': 'Bearer ' + (this.state.userToken || cfg.supabaseAnonKey),
+          'Content-Type': file.type || 'image/jpeg',
+          'x-upsert': 'true'
+        },
+        body: file
+      });
+      if(res.ok){
+        return {
+          url: `${cfg.supabaseUrl}/storage/v1/object/public/banners/${safeName}`,
+          usedFallback: false
+        };
+      }
+      const errText = await res.text().catch(()=>'');
+      const compressed = await this.compressImageFile(file, 1080, 0.78);
+      return { url: compressed, usedFallback: true, reason: `HTTP ${res.status} ${errText.slice(0, 120)}` };
+    }catch(e){
+      const compressed = await this.compressImageFile(file, 1080, 0.78);
+      return { url: compressed, usedFallback: true, reason: e && e.message ? e.message : 'network_error' };
+    }
+  },
+  pubBannerSaveDraft(){
+    const t = document.getElementById('pubBnTitle');
+    const p = document.getElementById('pubBnPosition');
+    const l = document.getElementById('pubBnLink');
+    const e = document.getElementById('pubBnExpires');
+    const a = document.getElementById('pubBnActive');
+    this.state.pubBannerFormDraft = {
+      title: t ? t.value : (this.state.pubBannerFormDraft?.title || ''),
+      position: p ? p.value : (this.state.pubBannerFormDraft?.position || 'center'),
+      linkUrl: l ? l.value : (this.state.pubBannerFormDraft?.linkUrl || ''),
+      expiresAt: e ? e.value : (this.state.pubBannerFormDraft?.expiresAt || ''),
+      isActive: a ? a.checked : (this.state.pubBannerFormDraft?.isActive !== false)
+    };
+  },
+  pubBannerPickFile(input){
+    this.pubBannerSaveDraft();
+    const file = input && input.files && input.files[0];
+    if(!file) return;
+    if(!file.type.startsWith('image/')){
+      this.toast('Veuillez sélectionner un fichier image (JPG, PNG, WebP ou GIF).');
+      input.value = '';
+      return;
+    }
+    if(file.size > 5 * 1024 * 1024){
+      this.toast("L'image ne doit pas dépasser 5 Mo.");
+      input.value = '';
+      return;
+    }
+    this.state.pubBannerFile = file;
+    const reader = new FileReader();
+    reader.onload = ev=>{
+      this.state.pubBannerPreview = ev.target && ev.target.result ? String(ev.target.result) : null;
+      const wrap = document.getElementById('pubBnPreviewWrap');
+      if(wrap){
+        wrap.innerHTML = `
+          <img class="pub-bn-preview-img" src="${this.escapeHtml(this.state.pubBannerPreview||'')}" alt="Aperçu">
+          <div class="pub-bn-file-meta">
+            <b>${this.escapeHtml(file.name)}</b><br>
+            ${(file.size / 1024).toFixed(0)} Ko · Prête à être téléversée dans le bucket <code>banners</code>
+            <br><button type="button" class="btn-secondary" style="margin-top:6px;padding:4px 10px;font-size:12px;" onclick="App.pubBannerClearFile()">Retirer l'image</button>
+          </div>`;
+        wrap.style.display = 'flex';
+      }
+    };
+    reader.readAsDataURL(file);
+  },
+  pubBannerClearFile(){
+    this.pubBannerSaveDraft();
+    this.state.pubBannerFile = null;
+    this.state.pubBannerPreview = null;
+    const inp = document.getElementById('pubBnFile');
+    if(inp) inp.value = '';
+    const wrap = document.getElementById('pubBnPreviewWrap');
+    if(wrap){ wrap.innerHTML = ''; wrap.style.display = 'none'; }
+  },
+  async pubBannerCreate(){
+    if(this.state.pubBannerUploading) return;
+    this.pubBannerSaveDraft();
+    const d = this.state.pubBannerFormDraft || {};
+    const title = String(d.title || '').trim();
+    const position = ['left','center','right'].includes(d.position) ? d.position : 'center';
+    const linkUrl = String(d.linkUrl || '').trim();
+    const expiresAt = String(d.expiresAt || '').trim();
+    const isActive = d.isActive !== false;
+
+    if(!title){
+      this.toast('Veuillez saisir le nom du partenaire.');
+      return;
+    }
+    if(!this.state.pubBannerFile){
+      this.toast("Veuillez sélectionner une image depuis votre ordinateur.");
+      return;
+    }
+    if(linkUrl && !this.sanitizeBannerUrl(linkUrl)){
+      this.toast("Lien invalide : commencez par https://, http:// ou mailto:.");
+      return;
+    }
+
+    this.state.pubBannerUploading = true;
+    const btn = document.getElementById('pubBnSubmitBtn');
+    if(btn){ btn.disabled = true; btn.textContent = '⏳ Téléversement...'; }
+
+    try{
+      const up = await this.uploadBannerImageToStorage(this.state.pubBannerFile);
+      if(!up || !up.url){
+        this.toast("Impossible de préparer l'image.");
+        return;
+      }
+      const res = await this.sbRpc('admin_create_pub_banner', {
+        p_token: this.state.adminToken,
+        p_payload: {
+          title,
+          image_url: up.url,
+          link_url: linkUrl,
+          position,
+          is_active: isActive,
+          expires_at: expiresAt || null
+        }
+      });
+      if(res.ok && res.data && res.data.ok === true && Array.isArray(res.data.banners)){
+        this.state.pubBannerAdminList = res.data.banners.map(b=>this.sbMapPubBanner(b)).filter(Boolean);
+        this.state.pubBannerAdminError = null;
+        this.state.pubBannerFile = null;
+        this.state.pubBannerPreview = null;
+        this.state.pubBannerFormDraft = null;
+        await this.loadPubBanners(false);
+        this.toast(up.usedFallback
+          ? '✅ Bannière ajoutée (image intégrée — pensez à activer le bucket Storage "banners" via supabase/banners_pub.sql).'
+          : '✅ Bannière partenaire publiée !');
+        this.renderAdmin('bannieres');
+      } else {
+        if(!this.handleAdminRpcUnauthorized(res)){
+          this.state.pubBannerAdminError = "Échec de l'ajout dans Supabase : " + this.formatAdminConfigErrorDetail(res);
+          this.renderAdmin('bannieres');
+        }
+      }
+    }finally{
+      this.state.pubBannerUploading = false;
+    }
+  },
+  async pubBannerToggle(id, nextActive){
+    if(!id) return;
+    const res = await this.sbRpc('admin_toggle_pub_banner', {
+      p_token: this.state.adminToken,
+      p_id: String(id),
+      p_is_active: Boolean(nextActive)
+    });
+    if(res.ok && res.data && res.data.ok === true && Array.isArray(res.data.banners)){
+      this.state.pubBannerAdminList = res.data.banners.map(b=>this.sbMapPubBanner(b)).filter(Boolean);
+      await this.loadPubBanners(false);
+      this.toast(nextActive ? '✅ Bannière activée.' : '⏸ Bannière désactivée.');
+      this.renderAdmin('bannieres');
+    } else if(!this.handleAdminRpcUnauthorized(res)){
+      this.toast('⛔ Action impossible : ' + this.formatAdminConfigErrorDetail(res));
+    }
+  },
+  pubBannerAskDelete(id){
+    this.state.pubBannerDeleteConfirm = (this.state.pubBannerDeleteConfirm === id) ? null : id;
+    this.renderAdmin('bannieres');
+  },
+  async pubBannerDelete(id){
+    if(!id) return;
+    this.state.pubBannerDeleteConfirm = null;
+    const res = await this.sbRpc('admin_delete_pub_banner', {
+      p_token: this.state.adminToken,
+      p_id: String(id)
+    });
+    if(res.ok && res.data && res.data.ok === true && Array.isArray(res.data.banners)){
+      this.state.pubBannerAdminList = res.data.banners.map(b=>this.sbMapPubBanner(b)).filter(Boolean);
+      await this.loadPubBanners(false);
+      this.toast('🗑 Bannière supprimée.');
+      this.renderAdmin('bannieres');
+    } else if(!this.handleAdminRpcUnauthorized(res)){
+      this.toast('⛔ Suppression impossible : ' + this.formatAdminConfigErrorDetail(res));
+    }
+  },
   adminBannersHTML(){
-    const list = this.state.banners || this.fallbackBanners();
-    const slots = { gauche:'Carré gauche', droit:'Carré droit', carrousel:'Carrousel défilant' };
-    const editorOpen = !!this.state.bnEditorId;
-    const editing = this.state.bnEditorId==='new' ? null : list.find(b=>b.id===this.state.bnEditorId);
-    const b = editing || {};
+    const list = Array.isArray(this.state.pubBannerAdminList) ? this.state.pubBannerAdminList : [];
+    const draft = this.state.pubBannerFormDraft || { title:'', position:'center', linkUrl:'', expiresAt:'', isActive:true };
+    const posLabels = { left:'Gauche', center:'Centre', right:'Droite' };
+    const totalClicks = list.reduce((sum, b)=> sum + Number(b.clicksCount || 0), 0);
+    const activeCount = list.filter(b=>this.isPubBannerActive(b)).length;
+    const inactiveCount = list.length - activeCount;
 
-    const editor = editorOpen ? `
-      <div class="detail-card" style="margin:12px 0 18px;">
-        <h3 style="margin-top:0;">${editing ? '✏️ Modifier la bannière' : '➕ Nouveau partenaire / sponsor'}</h3>
-        <div class="adm-form-grid">
-          <div class="form-row"><label>Nom du partenaire *</label><input type="text" id="bn_name" maxlength="40" value="${this.escapeHtml(b.name||'')}" placeholder="ex : Wave Sénégal"></div>
-          <div class="form-row"><label>Icône (emoji — choisissez dans la liste, tapez le vôtre, ou 🚫 pour aucune icône)</label><input type="text" id="bn_icon" maxlength="8" value="${this.escapeHtml(b.icon||'')}" placeholder="ex : 💸" oninput="App.bnMarkEmoji()">${this.bnEmojiHTML()}</div>
-        </div>
-        <div class="form-row"><label>Texte d'accroche (slogan du partenaire)</label><input type="text" id="bn_tagline" maxlength="160" value="${this.escapeHtml(b.tagline||'')}" placeholder="ex : Envoyez et recevez de l'argent partout au Sénégal"></div>
-        <div class="adm-form-grid">
-          <div class="form-row"><label>Texte du bouton</label><input type="text" id="bn_cta" maxlength="30" value="${this.escapeHtml(b.cta||'')}" placeholder="ex : Découvrir"></div>
-          <div class="form-row"><label>Lien du partenaire (http…)</label><input type="url" id="bn_link" value="${this.escapeHtml(b.link||'')}" placeholder="https://…"></div>
-        </div>
-        <div class="adm-form-grid">
-          <div class="form-row"><label>Emplacement</label>
-            <select id="bn_slot">
-              <option value="carrousel" ${(!b.slot||b.slot==='carrousel')?'selected':''}>Carrousel défilant (grand bandeau)</option>
-              <option value="gauche" ${b.slot==='gauche'?'selected':''}>Carré gauche (accueil)</option>
-              <option value="droit" ${b.slot==='droit'?'selected':''}>Carré droit (accueil)</option>
-            </select></div>
-          <div class="form-row"><label>Visibilité</label>
-            <label class="checkbox-row"><input type="checkbox" id="bn_active" ${editing ? (b.active?'checked':'') : 'checked'}> Bannière active (visible sur le site)</label></div>
-        </div>
-        <div class="adm-form-grid">
-          <div class="form-row"><label>Couleur 1 du dégradé</label><input type="color" id="bn_c1" value="${this.escapeHtml(b.c1||'#1565C0')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_c1')}</div>
-          <div class="form-row"><label>Couleur 2 du dégradé</label><input type="color" id="bn_c2" value="${this.escapeHtml(b.c2||'#0B7A44')}" oninput="App.bnPreviewUpdate()">${this.bnSwatchesHTML('bn_c2')}</div>
-        </div>
-        <div class="form-row"><label>Aperçu du dégradé (temps réel)</label><div class="bn-grad-preview" id="bnGradPreview" style="background:linear-gradient(120deg,${this.escapeHtml(b.c1||'#1565C0')},${this.escapeHtml(b.c2||'#0B7A44')})">Dégradé de la bannière</div></div>
-        <div class="form-row"><label>Image / logo du partenaire (facultatif — remplace l'emoji)</label>
-          <input type="file" accept="image/*" onchange="App.adminBannerPick(this)">
-          <div id="bnImgPreview">${this.state.bnImgDraft ? `<img class="adm-img-preview" src="${this.state.bnImgDraft}" alt="Aperçu du visuel">` : ''}</div>
-          <button id="bnImgRemove" type="button" class="btn-secondary" style="${this.state.bnImgDraft?'':'display:none;'}margin-top:8px;" onclick="App.adminBannerRemoveImg()">Retirer l'image</button>
-        </div>
-        <div class="form-row"><label>Vidéo du partenaire (facultative — MP4/WebM, 8 Mo max, prioritaire sur l'image)</label>
-          <input type="file" accept="video/*" onchange="App.adminBannerPickVideo(this)">
-          <div id="bnVideoPreview">${this.state.bnVideoDraft ? `<video class="adm-video-preview" src="${this.state.bnVideoDraft}" controls muted loop playsinline></video>` : ''}</div>
-          <button id="bnVideoRemove" type="button" class="btn-secondary" style="${this.state.bnVideoDraft?'':'display:none;'}margin-top:8px;" onclick="App.adminBannerRemoveVideo()">Retirer la vidéo</button>
-        </div>
-        <div class="form-row"><label>Affichage du média (avec ou sans dégradé)</label>
-          <select id="bn_bgmode">
-            <option value="gradient" ${b.bgMode!=='media'?'selected':''}>Avec dégradé — le média s'affiche en médaillon sur les couleurs</option>
-            <option value="media" ${b.bgMode==='media'?'selected':''}>Sans dégradé — média plein (vidéo, image ou emoji), aucun dégradé</option>
-          </select>
-        </div>
-        <div class="mod-actions" style="margin-top:14px;">
-          <button class="btn-primary" onclick="App.adminBannerSave()">💾 Enregistrer</button>
-          <button class="btn-secondary" onclick="App.adminBannerCancel()">Annuler</button>
-        </div>
-      </div>` : '';
+    const errBanner = this.state.pubBannerAdminError
+      ? `<div role="alert" style="background:#FEF2F2;border:1.5px solid #DC2626;color:#991B1B;border-radius:10px;padding:12px 14px;margin:10px 0 14px;font-size:13px;line-height:1.45;word-break:break-word;">
+          <b>⚠️ Configuration Supabase requise</b><br>${this.escapeHtml(this.state.pubBannerAdminError)}
+        </div>`
+      : '';
 
-    const rows = list.map((p,i)=>`
-      <div class="adm-banner-item ${p.active?'':'is-off'}">
-        <div class="adm-banner-preview ${this.bannerIsFull(p) ? 'is-full' : ''}" style="background:${this.bannerIsFull(p) ? '#0A0F1A' : this.bannerGrad(p)}">${p.video ? `<video src="${p.video}" ${this.BN_VID_ATTRS}></video>` : (p.img ? `<img src="${p.img}" alt="">` : (p.icon || ''))}</div>
-        <div class="adm-banner-meta">
-          <div class="adm-banner-name">${this.escapeHtml(p.name)}
-            <span class="slot-pill ${p.slot}">${slots[p.slot]||this.escapeHtml(p.slot)}</span>
-            ${p.video ? '<span class="slot-pill media">🎬 Vidéo</span>' : (p.img ? '<span class="slot-pill media">🖼 Image</span>' : '')}
-            ${p.bgMode==='media' ? '<span class="slot-pill media">Sans dégradé</span>' : ''}
-            ${(!p.icon && !p.img && !p.video) ? '<span class="slot-pill noicon">Sans icône</span>' : ''}
-            ${p.active ? '<span class="state-pill on">Active</span>' : '<span class="state-pill off">Inactive</span>'}
+    const fmtDate = iso=>{
+      if(!iso) return 'Sans expiration';
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('fr-FR');
+    };
+
+    const previewHtml = this.state.pubBannerPreview
+      ? `<img class="pub-bn-preview-img" src="${this.escapeHtml(this.state.pubBannerPreview)}" alt="Aperçu">
+         <div class="pub-bn-file-meta">
+           <b>${this.escapeHtml(this.state.pubBannerFile?.name || 'Image sélectionnée')}</b><br>
+           Prête à être téléversée dans le bucket <code>banners</code>
+           <br><button type="button" class="btn-secondary" style="margin-top:6px;padding:4px 10px;font-size:12px;" onclick="App.pubBannerClearFile()">Retirer l'image</button>
+         </div>`
+      : '';
+
+    const rows = list.map(b=>{
+      const expired = this.isPubBannerExpired(b);
+      const isLive = b.isActive && !expired;
+      const confirmDel = this.state.pubBannerDeleteConfirm === b.id;
+      return `
+        <div class="adm-banner-item ${isLive ? '' : 'is-off'}">
+          <div class="adm-banner-preview is-full" style="background:#0F2A48;">
+            ${b.imageUrl ? `<img src="${this.escapeHtml(b.imageUrl)}" alt="${this.escapeHtml(b.title)}">` : '📢'}
           </div>
-          <div class="adm-banner-tag">${this.escapeHtml(p.tagline||'')}</div>
-          ${p.link ? `<div class="adm-banner-link">🔗 ${this.escapeHtml(p.link)}</div>` : ''}
-        </div>
-        <div class="adm-banner-actions">
-          <button title="Monter dans l'ordre" ${i===0?'disabled':''} onclick="App.adminBannerMove('${p.id}',-1)">↑</button>
-          <button title="Descendre dans l'ordre" ${i===list.length-1?'disabled':''} onclick="App.adminBannerMove('${p.id}',1)">↓</button>
-          <button title="${p.active?'Masquer du site':'Afficher sur le site'}" onclick="App.adminBannerToggle('${p.id}')">${p.active?'👁 Masquer':'👁 Afficher'}</button>
-          <button onclick="App.adminBannerEdit('${p.id}')">✏️ Modifier</button>
-          <button class="reject" onclick="App.adminBannerDelete('${p.id}')">🗑 Supprimer</button>
-        </div>
-      </div>`).join('');
+          <div class="adm-banner-meta">
+            <div class="adm-banner-name">
+              ${this.escapeHtml(b.title || 'Sans titre')}
+              <span class="slot-pill ${b.position}">${posLabels[b.position] || b.position}</span>
+              ${expired
+                ? '<span class="state-pill expired">Expirée</span>'
+                : (b.isActive ? '<span class="state-pill on">Active</span>' : '<span class="state-pill off">Inactive</span>')}
+              <span class="clicks-pill">👆 ${Number(b.clicksCount || 0)} clic${Number(b.clicksCount || 0) > 1 ? 's' : ''}</span>
+            </div>
+            <div class="adm-banner-tag">Expire le : <b>${fmtDate(b.expiresAt)}</b></div>
+            ${b.linkUrl ? `<div class="adm-banner-link">🔗 <a href="${this.escapeHtml(b.linkUrl)}" target="_blank" rel="noopener">${this.escapeHtml(b.linkUrl)}</a></div>` : '<div class="adm-banner-tag">Aucun lien de redirection</div>'}
+          </div>
+          <div class="adm-banner-actions">
+            <button onclick="App.pubBannerToggle('${this.escapeHtml(b.id)}', ${b.isActive ? 'false' : 'true'})">
+              ${b.isActive ? '⏸ Désactiver' : '▶️ Activer'}
+            </button>
+            ${confirmDel
+              ? `<button class="confirm-del" onclick="App.pubBannerDelete('${this.escapeHtml(b.id)}')">Confirmer</button>
+                 <button onclick="App.pubBannerAskDelete('${this.escapeHtml(b.id)}')">Annuler</button>`
+              : `<button class="reject" onclick="App.pubBannerAskDelete('${this.escapeHtml(b.id)}')">🗑 Supprimer</button>`}
+          </div>
+        </div>`;
+    }).join('');
 
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-        <h3 style="margin:0;">Bannières & Partenaires (${list.length})</h3>
-        ${editorOpen ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn-secondary" onclick="App.adminBannerToggleGlobal()">🎨 Dégradé global</button>
-          <button class="btn-primary" onclick="App.adminBannerEdit('new')">➕ Ajouter un partenaire</button>
-        </div>`}
+        <h3 style="margin:0;">📣 Bannières Pub</h3>
+        <button class="btn-secondary" onclick="App.loadAdminPubBanners(true)">↻ Actualiser</button>
       </div>
-      ${editorOpen ? '' : this.adminBannerGlobalHTML(list)}
-      <p style="color:#4A6076;font-size:13px;margin:8px 0 4px;">Gérez ici les publicités de la page d'accueil : partenaires, sponsors, visuels, textes, couleurs et liens. Chaque modification est enregistrée dans Supabase et visible immédiatement par tous les visiteurs.</p>
-      ${this.adminConfigErrorHTML()}
-      ${editor}
-      ${editorOpen ? '' : `<div class="adm-banner-list">${rows || '<p style="color:#4A6076;">Aucune bannière pour le moment — ajoutez votre premier partenaire.</p>'}</div>`}
+      <p style="color:#4A6076;font-size:13px;margin:6px 0 10px;">
+        Gérez les 3 emplacements publicitaires sous les catégories (<b>Gauche</b>, <b>Centre</b>, <b>Droite</b>). Les emplacements vides ou expirés affichent automatiquement la bannière d'invitation <i>« Votre publicité ici »</i> redirigeant vers WhatsApp.
+      </p>
+      ${errBanner}
+
+      <div class="pub-bn-kpis">
+        <div class="pub-bn-kpi"><b>${activeCount}</b><span>Actives</span></div>
+        <div class="pub-bn-kpi"><b>${inactiveCount}</b><span>Inactives / Expirées</span></div>
+        <div class="pub-bn-kpi"><b>${totalClicks}</b><span>Clics totaux</span></div>
+      </div>
+
+      <div class="pub-bn-card">
+        <h4>➕ Ajouter une bannière partenaire</h4>
+        <div class="adm-form-grid">
+          <div class="form-row">
+            <label for="pubBnTitle">Nom du partenaire *</label>
+            <input type="text" id="pubBnTitle" maxlength="120" value="${this.escapeHtml(draft.title || '')}" placeholder="Ex : Dakar Auto, Sénélec, Boutique..." oninput="App.pubBannerSaveDraft()">
+          </div>
+          <div class="form-row">
+            <label for="pubBnPosition">Emplacement *</label>
+            <select id="pubBnPosition" onchange="App.pubBannerSaveDraft()">
+              <option value="left" ${draft.position==='left'?'selected':''}>Gauche (carré gauche)</option>
+              <option value="center" ${(!draft.position || draft.position==='center')?'selected':''}>Centre (grande bannière / carrousel)</option>
+              <option value="right" ${draft.position==='right'?'selected':''}>Droite (carré droit)</option>
+            </select>
+          </div>
+        </div>
+        <div class="adm-form-grid">
+          <div class="form-row">
+            <label for="pubBnLink">Lien de destination (site web ou WhatsApp)</label>
+            <input type="url" id="pubBnLink" value="${this.escapeHtml(draft.linkUrl || '')}" placeholder="https://wa.me/221770000000 ou https://..." oninput="App.pubBannerSaveDraft()">
+          </div>
+          <div class="form-row">
+            <label for="pubBnExpires">Date d'expiration (facultatif)</label>
+            <input type="date" id="pubBnExpires" value="${this.escapeHtml(draft.expiresAt || '')}" onchange="App.pubBannerSaveDraft()">
+          </div>
+        </div>
+        <div class="form-row">
+          <label for="pubBnFile">Image de la bannière * (JPG, PNG, WebP, GIF — 5 Mo max)</label>
+          <input type="file" id="pubBnFile" accept="image/*" onchange="App.pubBannerPickFile(this)">
+          <div class="pub-bn-preview-wrap" id="pubBnPreviewWrap" style="display:${this.state.pubBannerPreview ? 'flex' : 'none'};">${previewHtml}</div>
+        </div>
+        <div class="form-row">
+          <label class="checkbox-row">
+            <input type="checkbox" id="pubBnActive" ${draft.isActive !== false ? 'checked' : ''} onchange="App.pubBannerSaveDraft()">
+            Activer immédiatement sur la page d'accueil
+          </label>
+        </div>
+        <button class="btn-primary" id="pubBnSubmitBtn" onclick="App.pubBannerCreate()" ${this.state.pubBannerUploading ? 'disabled' : ''}>
+          ${this.state.pubBannerUploading ? '⏳ Téléversement...' : '🚀 Publier la bannière'}
+        </button>
+      </div>
+
+      <h4 style="margin:18px 0 8px;">Bannières enregistrées (${list.length})</h4>
+      ${this.state.pubBannerAdminLoading
+        ? '<p style="color:#4A6076;font-size:13px;">Chargement des bannières depuis Supabase...</p>'
+        : `<div class="adm-banner-list">${rows || '<p style="color:#4A6076;font-size:13px;">Aucune bannière partenaire pour le moment. Les 3 emplacements affichent la bannière par défaut « Votre publicité ici » vers WhatsApp.</p>'}</div>`}
     `;
   },
 
