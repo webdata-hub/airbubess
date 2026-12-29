@@ -24,22 +24,70 @@ create table if not exists public.banners (
 );
 
 -- Migration non destructive si la table legacy public.banners existait déjà (schema.sql)
-alter table public.banners add column if not exists title text;
-alter table public.banners add column if not exists image_url text;
-alter table public.banners add column if not exists link_url text default '';
-alter table public.banners add column if not exists position text;
-alter table public.banners add column if not exists is_active boolean default true;
-alter table public.banners add column if not exists expires_at timestamptz;
-alter table public.banners add column if not exists clicks_count integer default 0;
-alter table public.banners add column if not exists created_at timestamptz default now();
-
--- Valeurs par défaut uniquement pour les NOUVELLES insertions (ne modifie pas les anciennes lignes démo)
-alter table public.banners alter column is_active set default true;
-alter table public.banners alter column clicks_count set default 0;
-alter table public.banners alter column created_at set default now();
-
+-- Effectuée via un bloc DO + information_schema pour compatibilité totale avec le parser SQL Supabase.
 do $$
 begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'title'
+  ) then
+    execute 'alter table public.banners add column title text';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'image_url'
+  ) then
+    execute 'alter table public.banners add column image_url text';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'link_url'
+  ) then
+    execute 'alter table public.banners add column link_url text default ''''';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'position'
+  ) then
+    execute 'alter table public.banners add column position text';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'is_active'
+  ) then
+    execute 'alter table public.banners add column is_active boolean default true';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'expires_at'
+  ) then
+    execute 'alter table public.banners add column expires_at timestamptz';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'clicks_count'
+  ) then
+    execute 'alter table public.banners add column clicks_count integer default 0';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'banners' and column_name = 'created_at'
+  ) then
+    execute 'alter table public.banners add column created_at timestamptz default now()';
+  end if;
+
+  -- Valeurs par défaut uniquement pour les NOUVELLES insertions (ne modifie pas les anciennes lignes démo)
+  execute 'alter table public.banners alter column is_active set default true';
+  execute 'alter table public.banners alter column clicks_count set default 0';
+  execute 'alter table public.banners alter column created_at set default now()';
+
   -- Rendre les anciennes colonnes legacy (name, slot, active) nullables si elles existent
   if exists (
     select 1 from information_schema.columns
