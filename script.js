@@ -5,35 +5,83 @@
 /* ---------------------- DONNÉES : LOCALISATION SÉNÉGAL ---------------------- */
 const REGIONS = {
   "Dakar": { villes: {
-    "Dakar": ["Plateau","Médina","Fann","Point E","Mermoz","Ouakam","Ngor","Yoff","Almadies","Grand Yoff","Sicap Liberté","Parcelles Assainies","HLM","Grand Dakar"],
-    "Pikine": ["Pikine Nord","Pikine Sud","Guinaw Rail","Thiaroye","Yeumbeul"],
-    "Guédiawaye": ["Golf Sud","Sam Notaire","Wakhinane","Médina Gounass"],
-    "Rufisque": ["Rufisque Centre","Bargny","Sangalkam","Diamniadio"]
+    "Dakar": ["Almadies","Plateau","Parcelles Assainies","Ouakam","Yoff","Sacré-Cœur","Liberté 6","Mermoz","Fann","Point E","Médina","Ngor","Grand Yoff","Sicap Liberté","HLM","Grand Dakar"],
+    "Pikine": ["Pikine Nord","Pikine Sud","Guinaw Rail","Thiaroye","Yeumbeul","Dalifort"],
+    "Guédiawaye": ["Golf Sud","Sam Notaire","Wakhinane","Médina Gounass","Ndiarème Limamoulaye"],
+    "Rufisque": ["Rufisque Centre","Bargny","Sangalkam","Diamniadio","Sébikotane"],
+    "Keur Massar": ["Keur Massar Nord","Keur Massar Sud","Jaxaay","Malika","Yeumbeul Nord"]
   }},
   "Thiès": { villes: {
-    "Thiès": ["Thiès Nord","Thiès Sud","Randoulène","Grand Standing"],
-    "Mbour": ["Saly","Somone","Ngaparou","Mbour Centre"],
-    "Tivaouane": ["Tivaouane Centre","Pire"]
-  }},
-  "Saint-Louis": { villes: {
-    "Saint-Louis": ["Sor","Ndar Toute","Guet Ndar","Léona"],
-    "Richard Toll": ["Centre","Khouma"]
+    "Thiès": ["Thiès Nord","Thiès Sud","Randoulène","Grand Standing","Cité Lamy"],
+    "Mbour": ["Mbour Centre","Grand Mbour","Téfess","Médine"],
+    "Tivaouane": ["Tivaouane Centre","Pire","Mékhé"],
+    "Saly": ["Saly Portudal","Saly Joseph","Saly Niakh Niakhal","Saly Carrefour"],
+    "Somone": ["Somone Centre","Lagune","Ngaparou"]
   }},
   "Diourbel": { villes: {
-    "Diourbel": ["Centre","Escale"],
-    "Touba": ["Darou Khoudoss","Ndamatou","Guédé"],
-    "Mbacké": ["Centre"]
+    "Diourbel": ["Escale","Ndoulo","Thierno Kandji","Champ de Course"],
+    "Touba": ["Darou Khoudoss","Ndamatou","Guédé","Dianatou","Khaïra"],
+    "Mbacké": ["Mbacké Centre","Escale","Gawane"],
+    "Bambey": ["Bambey Centre","Ngoye","Escale"]
   }},
-  "Louga": { villes: { "Louga": ["Centre","Keur Serigne Louga"], "Kébémer": ["Centre"] }},
-  "Fatick": { villes: { "Fatick": ["Centre"], "Foundiougne": ["Centre"], "Gossas": ["Centre"] }},
-  "Kaolack": { villes: { "Kaolack": ["Centre","Léona","Médina Mbaba"], "Nioro du Rip": ["Centre"] }},
-  "Kaffrine": { villes: { "Kaffrine": ["Centre"], "Birkelane": ["Centre"] }},
-  "Tambacounda": { villes: { "Tambacounda": ["Centre","Abattoir"], "Bakel": ["Centre"] }},
-  "Kédougou": { villes: { "Kédougou": ["Centre"], "Salémata": ["Centre"] }},
-  "Kolda": { villes: { "Kolda": ["Centre"], "Vélingara": ["Centre"] }},
-  "Sédhiou": { villes: { "Sédhiou": ["Centre"], "Goudomp": ["Centre"] }},
-  "Ziguinchor": { villes: { "Ziguinchor": ["Centre","Lyndiane","Boucotte"], "Bignona": ["Centre"] }},
-  "Matam": { villes: { "Matam": ["Centre"], "Kanel": ["Centre"] }}
+  "Saint-Louis": { villes: {
+    "Saint-Louis": ["Sor","Ndar Toute","Guet Ndar","Léona","Île Saint-Louis","Hydrobase"],
+    "Dagana": ["Dagana Centre","Escale","Ndiawar"],
+    "Podor": ["Podor Centre","Escale","Ndioum"],
+    "Richard-Toll": ["Richard-Toll Centre","Khouma","Gae","Ndiaw"]
+  }},
+  "Kaolack": { villes: {
+    "Kaolack": ["Léona","Médina Mbaba","Escale","Kasnack","Sara Ndiougary"],
+    "Guinguinéo": ["Guinguinéo Centre","Escale","Mbadakhoune"],
+    "Nioro du Rip": ["Nioro Centre","Escale","Wack Ngouna"]
+  }},
+  "Ziguinchor": { villes: {
+    "Ziguinchor": ["Boucotte","Lyndiane","Escale","Kandé","Tilène","Néma"],
+    "Bignona": ["Bignona Centre","Escale","Thionck Essyl"],
+    "Oussouye": ["Oussouye Centre","Cap Skirring","Mlomp"]
+  }},
+  "Louga": { villes: {
+    "Louga": ["Artillerie","Montagne","Santhiaba","Keur Serigne Louga","Escale"],
+    "Kébémer": ["Kébémer Centre","Escale","Guéoul"],
+    "Linguère": ["Linguère Centre","Dahra","Escale"]
+  }},
+  "Fatick": { villes: {
+    "Fatick": ["Escale","Ndiaye-Ndiaye","Darel","Médina"],
+    "Foundiougne": ["Foundiougne Centre","Passy","Sokone"],
+    "Gossas": ["Gossas Centre","Colobane","Escale"]
+  }},
+  "Kolda": { villes: {
+    "Kolda": ["Sikilo","Escale","Doumassou","Saré Kémo"],
+    "Vélingara": ["Vélingara Centre","Escale","Diaobé"],
+    "Médina Yoro Foulah": ["Médina Yoro Foulah Centre","Pata","Niaming"]
+  }},
+  "Matam": { villes: {
+    "Matam": ["Escale","Ourossogui","Diamel","Tantadji"],
+    "Kanel": ["Kanel Centre","Semmé","Waoundé"],
+    "Ranérou": ["Ranérou Centre","Lougré Thioly","Vélingara Ferlo"]
+  }},
+  "Tambacounda": { villes: {
+    "Tambacounda": ["Abattoir","Dépôt","Pont","Quinzambougou","Escale"],
+    "Bakel": ["Bakel Centre","Escale","Diawara"],
+    "Goudiry": ["Goudiry Centre","Kidira","Escale"],
+    "Koumpentoum": ["Koumpentoum Centre","Malem Niani","Kouthiaba"]
+  }},
+  "Kaffrine": { villes: {
+    "Kaffrine": ["Escale","Diamaguène","Kaffrine 2","Médina"],
+    "Birkelane": ["Birkelane Centre","Mabo","Escale"],
+    "Koungheul": ["Koungheul Centre","Escale","Ida Mouride"],
+    "Malem-Hodar": ["Malem-Hodar Centre","Darou Minam","Sagna"]
+  }},
+  "Kédougou": { villes: {
+    "Kédougou": ["Dandé Mayo","Dimboli","Escale","Thiabécaré"],
+    "Salémata": ["Salémata Centre","Dakatéli","Kévoye"],
+    "Saraya": ["Saraya Centre","Sabodala","Missirah Sirimana"]
+  }},
+  "Sédhiou": { villes: {
+    "Sédhiou": ["Escale","Jules","Morikounda","Doumassou"],
+    "Bounkiling": ["Bounkiling Centre","Diaroumé","Tankon"],
+    "Goudomp": ["Goudomp Centre","Samine","Tanaff"]
+  }}
 };
 
 /* ---------------------- DONNÉES : CATÉGORIES ---------------------- */
@@ -1778,7 +1826,21 @@ const App = {
   populateRegionSelect(sel, withAll){
     if(!sel) return;
     sel.innerHTML = (withAll ? '<option value="">Tout le Sénégal</option>' : '') +
-      Object.keys(REGIONS).map(r=>`<option value="${r}">${r}</option>`).join('');
+      Object.keys(REGIONS).map(r=>`<option value="${this.escapeHtml(r)}">${this.escapeHtml(r)}</option>`).join('');
+  },
+  onHeaderRegionChange(region){
+    const villeSel = document.getElementById('searchVille');
+    if(!villeSel) return;
+    const regObj = region && REGIONS[region] ? REGIONS[region] : null;
+    const villes = regObj && regObj.villes ? Object.keys(regObj.villes) : [];
+    if(!villes.length){
+      villeSel.innerHTML = '';
+      villeSel.classList.add('hidden');
+      return;
+    }
+    villeSel.innerHTML = '<option value="">Toutes les villes</option>' +
+      villes.map(v=>`<option value="${this.escapeHtml(v)}">${this.escapeHtml(v)}</option>`).join('');
+    villeSel.classList.remove('hidden');
   },
   /* ---------- BANNIÈRES PUB PARTENAIRES (connectées à Supabase public.banners) ---------- */
   sanitizeBannerUrl(raw){
@@ -2001,7 +2063,9 @@ const App = {
   doHeaderSearch(){
     const q = document.getElementById('searchInput').value.trim();
     const region = document.getElementById('searchRegion').value;
-    this.state.filters = { category:null, subcategory:null, region: region||null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:q, gratuitOnly:false };
+    const villeEl = document.getElementById('searchVille');
+    const ville = (region && villeEl && !villeEl.classList.contains('hidden')) ? villeEl.value : '';
+    this.state.filters = { category:null, subcategory:null, region: region||null, ville: ville||null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:q, gratuitOnly:false };
     this.go('listings');
   },
 
@@ -2162,8 +2226,8 @@ const App = {
     const f = this.state.filters;
     const cat = f.category ? this.catById(f.category) : null;
     const subs = cat ? cat.subs : [];
-    const villes = f.region ? Object.keys(REGIONS[f.region].villes) : [];
-    const quartiers = (f.region && f.ville && REGIONS[f.region].villes[f.ville]) ? REGIONS[f.region].villes[f.ville] : [];
+    const villes = (f.region && REGIONS[f.region]) ? Object.keys(REGIONS[f.region].villes) : [];
+    const quartiers = (f.region && f.ville && REGIONS[f.region] && REGIONS[f.region].villes[f.ville]) ? REGIONS[f.region].villes[f.ville] : [];
 
     document.getElementById('app').innerHTML = `
       <div class="listings-layout">
@@ -2191,7 +2255,7 @@ const App = {
             </select>
           </div>
           ${villes.length ? `<div class="filter-group">
-            <label>Ville</label>
+            <label>Ville / Département</label>
             <select onchange="App.updateFilter('ville', this.value); App.updateFilter('quartier', null); App.go('listings')">
               <option value="">Toutes les villes</option>
               ${villes.map(v=>`<option value="${v}" ${f.ville===v?'selected':''}>${v}</option>`).join('')}
@@ -3395,14 +3459,21 @@ const App = {
   },
 
   /* ---------- DÉPÔT D'ANNONCE (formulaire dynamique) ---------- */
-  VILLE_REGION_MAP: {
-    'Dakar': 'Dakar',
-    'Thiès': 'Thiès',
-    'Saint-Louis': 'Saint-Louis',
-    'Mbour': 'Thiès',
-    'Touba': 'Diourbel',
-    'Ziguinchor': 'Ziguinchor',
-    'Kaolack': 'Kaolack'
+  VILLE_REGION_MAP: Object.keys(REGIONS).reduce((acc, reg)=>{
+    const vs = (REGIONS[reg] && REGIONS[reg].villes) ? Object.keys(REGIONS[reg].villes) : [];
+    vs.forEach(v=>{ acc[v] = reg; });
+    return acc;
+  }, { 'Richard Toll': 'Saint-Louis' }),
+  getQuartierPlaceholder(ville, region){
+    if(ville === 'Dakar'){
+      return 'Ex : Almadies, Plateau, Parcelles Assainies, Ouakam, Yoff, Sacré-Cœur, Liberté 6...';
+    }
+    const reg = region || this.VILLE_REGION_MAP[ville] || '';
+    const list = (reg && ville && REGIONS[reg] && REGIONS[reg].villes && REGIONS[reg].villes[ville]) ? REGIONS[reg].villes[ville] : [];
+    if(list.length){
+      return `Ex : ${list.slice(0, 5).join(', ')}...`;
+    }
+    return 'Ex : Centre-ville, Escale, quartier ou commune...';
   },
   POST_ETAT_OPTIONS: ['Neuf', 'Occasion - Comme neuf', 'Occasion - Bon état'],
   renderPostForm(){
@@ -3495,26 +3566,36 @@ const App = {
         ${this.renderDynamicFieldsHtml(d)}
       `;
     } else if(d.step===3){
-      const villesList = Object.keys(this.VILLE_REGION_MAP);
+      const regionsList = Object.keys(REGIONS);
+      if(!d.region && d.ville) d.region = this.VILLE_REGION_MAP[d.ville] || '';
+      const villesList = (d.region && REGIONS[d.region]) ? Object.keys(REGIONS[d.region].villes) : [];
+      const quartierPh = this.getQuartierPlaceholder(d.ville, d.region);
       stepHtml = `
         <h3>3. Localisation & Contact WhatsApp</h3>
         <div class="two-col">
           <div class="form-row">
-            <label for="fldVille">Ville *</label>
-            <select id="fldVille" onchange="App.setDraftLocation('ville', this.value)">
-              <option value="">Choisir une ville...</option>
-              ${villesList.map(v=>`<option value="${this.escapeHtml(v)}" ${d.ville===v?'selected':''}>${this.escapeHtml(v)}</option>`).join('')}
+            <label for="fldRegion">Région *</label>
+            <select id="fldRegion" required aria-required="true" onchange="App.setDraftLocation('region', this.value)">
+              <option value="">Choisir une région...</option>
+              ${regionsList.map(r=>`<option value="${this.escapeHtml(r)}" ${d.region===r?'selected':''}>${this.escapeHtml(r)}</option>`).join('')}
             </select>
           </div>
           <div class="form-row">
-            <label for="fldQuartier">Quartier *</label>
-            <input type="text" id="fldQuartier" value="${this.escapeHtml(d.quartier||'')}" placeholder="Ex : Almadies, Plateau, Médina..." oninput="App.state.postDraft.quartier=this.value">
+            <label for="fldVille">Ville / Département *</label>
+            <select id="fldVille" required aria-required="true" ${villesList.length?'':'disabled'} onchange="App.setDraftLocation('ville', this.value)">
+              <option value="">${villesList.length ? 'Choisir une ville / un département...' : "Choisissez d'abord une région..."}</option>
+              ${villesList.map(v=>`<option value="${this.escapeHtml(v)}" ${d.ville===v?'selected':''}>${this.escapeHtml(v)}</option>`).join('')}
+            </select>
           </div>
         </div>
         <div class="form-row">
-          <label for="fldWhatsapp">Numéro WhatsApp</label>
-          <input type="tel" id="fldWhatsapp" value="${this.escapeHtml(d.whatsapp||'')}" placeholder="Ex : +221 77 123 45 67" oninput="App.state.postDraft.whatsapp=this.value">
-          <p class="hint" style="margin:4px 0 0;">Les acheteurs pourront vous joindre directement via un bouton vert « Contacter sur WhatsApp ».</p>
+          <label for="fldQuartier">Quartier / Commune *</label>
+          <input type="text" id="fldQuartier" required aria-required="true" value="${this.escapeHtml(d.quartier||'')}" placeholder="${this.escapeHtml(quartierPh)}" oninput="App.state.postDraft.quartier=this.value">
+        </div>
+        <div class="form-row">
+          <label for="fldWhatsapp">Numéro WhatsApp * (+221)</label>
+          <input type="tel" id="fldWhatsapp" required aria-required="true" value="${this.escapeHtml(d.whatsapp||'')}" placeholder="Ex : +221 77 123 45 67" oninput="App.state.postDraft.whatsapp=this.value">
+          <p class="hint" style="margin:4px 0 0;">Obligatoire — les acheteurs vous joindront directement via un bouton vert « Contacter sur WhatsApp ».</p>
         </div>
       `;
     } else if(d.step===4){
@@ -3747,12 +3828,26 @@ const App = {
   toggleGratuit(checked){ this.state.postDraft.gratuit = checked; document.getElementById('priceRow').style.display = checked ? 'none':'block'; },
   setDraftLocation(level, val){
     const d = this.state.postDraft;
+    if(level==='region'){
+      d.region = val;
+      d.ville = '';
+      const villeEl = document.getElementById('fldVille');
+      if(villeEl){
+        const villes = (val && REGIONS[val]) ? Object.keys(REGIONS[val].villes) : [];
+        villeEl.disabled = !villes.length;
+        villeEl.innerHTML = `<option value="">${villes.length ? 'Choisir une ville / un département...' : "Choisissez d'abord une région..."}</option>` +
+          villes.map(v=>`<option value="${this.escapeHtml(v)}">${this.escapeHtml(v)}</option>`).join('');
+      }
+      const qEl = document.getElementById('fldQuartier');
+      if(qEl) qEl.placeholder = this.getQuartierPlaceholder('', val);
+    }
     if(level==='ville'){
       d.ville = val;
-      d.region = this.VILLE_REGION_MAP[val] || val || '';
+      if(!d.region && val) d.region = this.VILLE_REGION_MAP[val] || '';
+      const qEl = document.getElementById('fldQuartier');
+      if(qEl) qEl.placeholder = this.getQuartierPlaceholder(val, d.region);
     }
     if(level==='quartier'){ d.quartier = val; }
-    if(level==='region'){ d.region = val; }
   },
   async handleFiles(files){
     const d = this.state.postDraft;
@@ -3830,19 +3925,23 @@ const App = {
         }
       }
       if(d.step===3){
+        const regEl = document.getElementById('fldRegion');
         const villeEl = document.getElementById('fldVille');
         const quartierEl = document.getElementById('fldQuartier');
         const waEl = document.getElementById('fldWhatsapp');
-        if(villeEl){ d.ville = villeEl.value.trim(); d.region = this.VILLE_REGION_MAP[d.ville] || d.region || ''; }
+        if(regEl) d.region = regEl.value.trim();
+        if(villeEl){ d.ville = villeEl.value.trim(); if(!d.region && d.ville) d.region = this.VILLE_REGION_MAP[d.ville] || ''; }
         if(quartierEl) d.quartier = quartierEl.value.trim();
         if(waEl) d.whatsapp = waEl.value.trim();
-        if(!d.ville || !d.quartier){ this.toast('Merci de sélectionner une ville et de renseigner le quartier.'); return; }
-        if(d.whatsapp){
-          const digits = d.whatsapp.replace(/\D+/g, '');
-          if(digits.length < 8 || digits.length > 15){
-            this.toast('Numéro WhatsApp invalide (ex : +221 77 123 45 67).');
-            return;
-          }
+        if(!d.region){ this.toast('Veuillez sélectionner une région.'); if(regEl) regEl.focus(); return; }
+        if(!d.ville){ this.toast('Veuillez sélectionner une ville ou un département.'); if(villeEl) villeEl.focus(); return; }
+        if(!d.quartier){ this.toast('Veuillez renseigner le quartier ou la commune.'); if(quartierEl) quartierEl.focus(); return; }
+        if(!d.whatsapp){ this.toast('Veuillez renseigner un numéro WhatsApp obligatoire (+221).'); if(waEl) waEl.focus(); return; }
+        const digits = d.whatsapp.replace(/\D+/g, '');
+        if(digits.length < 8 || digits.length > 15){
+          this.toast('Numéro WhatsApp invalide (ex : +221 77 123 45 67).');
+          if(waEl) waEl.focus();
+          return;
         }
       }
       if(d.step===4 && this.state.photoCompressing){ this.toast('⏳ Patientez pendant la compression des photos...'); return; }
