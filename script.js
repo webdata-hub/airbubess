@@ -45,6 +45,13 @@ const MATERIEL_PRO_FIELDS = [
   {name:'optionsGaranties',label:'Options / Garanties',type:'checkboxes',options:['Garantie incluse','Facture avec TVA','Livraison / Installation possible',"Prêt à l'emploi"]}
 ];
 
+const FINANCE_ASSURANCE_FIELDS = [
+  {name:'organisme',label:"Nom de l'organisme / Cabinet",type:'text',required:true,placeholder:'Ex : Cabinet Baobab Finance, NSIA Assurances...'},
+  {name:'typeService',label:'Type de service',type:'select',options:['Courtage en crédit','Assurance','Expertise comptable','Conseil','Autre']},
+  {name:'publicConcerne',label:'Public concerné',type:'select',options:['Particuliers','Entreprises & Professionnels','Les deux']},
+  {name:'optionsFinance',label:'Options',type:'checkboxes',options:['Organisme agréé','Étude de dossier gratuite','Accompagnement en ligne']}
+];
+
 const CATEGORIES = [
   { id:'vehicules', name:'Véhicules', icon:'🚗', subs:[
     { id:'voitures', name:'Voitures', fields:[
@@ -196,6 +203,13 @@ const CATEGORIES = [
     { id:'commerce-bureau', name:'Équipement Commerce & Bureau', fields: MATERIEL_PRO_FIELDS },
     { id:'outillage-machines', name:'Outillage & Machines industrielles', fields: MATERIEL_PRO_FIELDS },
     { id:'transport-manutention', name:'Transport & Manutention', fields: MATERIEL_PRO_FIELDS }
+  ]},
+  { id:'finance-assurance', name:'Finance & Assurance', icon:'🏦', subs:[
+    { id:'credit-immo-auto', name:'Crédit Immobilier & Auto (Courtage)', fields: FINANCE_ASSURANCE_FIELDS },
+    { id:'credit-pro-entreprise', name:'Crédit Professionnel & Entreprise', fields: FINANCE_ASSURANCE_FIELDS },
+    { id:'assurance-auto-sante-hab', name:'Assurance Auto, Santé & Habitation', fields: FINANCE_ASSURANCE_FIELDS },
+    { id:'comptabilite-gestion', name:'Comptabilité & Gestion', fields: FINANCE_ASSURANCE_FIELDS },
+    { id:'conseil-financier-invest', name:'Conseil Financier & Investissement', fields: FINANCE_ASSURANCE_FIELDS }
   ]}
 ];
 
@@ -2059,6 +2073,12 @@ const App = {
       <span>Le site est uniquement une plateforme de mise en relation. Les transactions sont effectuées sous la responsabilité des acheteurs et des vendeurs.</span>
     </div>`;
   },
+  financeWarningHTML(compact){
+    return `<div class="ad-warning${compact?' compact':''}" role="note">
+      <span class="ad-warn-ico">🛡️</span>
+      <span>Rappel : Ne versez jamais de frais de dossier à l'avance à un particulier pour obtenir un crédit.</span>
+    </div>`;
+  },
 
   async refreshPublicAds(force){
     if(!this.isDirectSupabaseReady() || this._publicAdsRefreshing) return;
@@ -2300,7 +2320,9 @@ const App = {
     }
     const EXTRA_LABELS = {
       marque:'Marque', modele:'Modèle / Référence', annee:'Année', anneeFabrication:'Année de fabrication',
-      alimentation:'Alimentation / Énergie', optionsGaranties:'Options / Garanties', kilometrage:'Kilométrage (km)',
+      alimentation:'Alimentation / Énergie', optionsGaranties:'Options / Garanties',
+      organisme:"Nom de l'organisme / Cabinet", typeService:'Type de service',
+      publicConcerne:'Public concerné', optionsFinance:'Options', kilometrage:'Kilométrage (km)',
       carburant:'Carburant', boite:'Boîte de vitesse', stockage:'Stockage',
       couleur:'Couleur', matiere:'Matière', genre:'Genre', taille:'Taille', pointure:'Pointure',
       ram:'RAM', superficie:'Surface (m²)', pieces:'Nombre de pièces', chambres:'Chambres',
@@ -2370,6 +2392,7 @@ const App = {
               <span>Réf. ${ad.id}</span>
             </div>
             ${modeBadgesHtml}
+            ${ad.category==='finance-assurance' ? this.financeWarningHTML(true) : ''}
             <div class="share-row">
               <span class="share-label">Partager :</span>
               <button class="share-btn wa" onclick="App.shareVia('wa','${ad.id}')">${this.ICONS.wa} WhatsApp</button>
@@ -3639,15 +3662,19 @@ const App = {
     const checkboxFields = sub.fields.filter(f=>f.type==='checkboxes');
     const gridHtml = standardFields.map(f=>{
       const val = d.attrs[f.name] || '';
+      const reqMark = f.required ? ' <span style="color:#d63031;">*</span>' : '';
+      const reqAttr = f.required ? ' required aria-required="true"' : '';
+      const phAttr = f.placeholder ? ` placeholder="${this.escapeHtml(f.placeholder)}"` : '';
+      const fldId = `fldAttr_${f.name}`;
       if(f.type==='select'){
-        return `<div class="form-row"><label>${this.escapeHtml(f.label)}</label>
-          <select onchange="App.setAttr('${f.name}', this.value)">
+        return `<div class="form-row"><label for="${fldId}">${this.escapeHtml(f.label)}${reqMark}</label>
+          <select id="${fldId}"${reqAttr} onchange="App.setAttr('${f.name}', this.value)">
             <option value="">Choisir...</option>
             ${f.options.map(o=>`<option value="${this.escapeHtml(o)}" ${val===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
           </select></div>`;
       }
-      return `<div class="form-row"><label>${this.escapeHtml(f.label)}</label>
-        <input type="${f.type}" value="${this.escapeHtml(String(val))}" onchange="App.setAttr('${f.name}', this.value)"></div>`;
+      return `<div class="form-row"><label for="${fldId}">${this.escapeHtml(f.label)}${reqMark}</label>
+        <input id="${fldId}" type="${f.type}" value="${this.escapeHtml(String(val))}"${phAttr}${reqAttr} oninput="App.setAttr('${f.name}', this.value)" onchange="App.setAttr('${f.name}', this.value)"></div>`;
     }).join('');
     const checksHtml = checkboxFields.map(f=>{
       const selected = Array.isArray(d.attrs[f.name]) ? d.attrs[f.name] : [];
@@ -3665,8 +3692,9 @@ const App = {
         </div>
       </div>`;
     }).join('');
-    const subSection = (gridHtml || checksHtml)
-      ? `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4>${gridHtml ? `<div class="two-col">${gridHtml}</div>` : ''}${checksHtml}`
+    const financeNote = d.category === 'finance-assurance' ? this.financeWarningHTML(true) : '';
+    const subSection = (gridHtml || checksHtml || financeNote)
+      ? `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4>${financeNote}${gridHtml ? `<div class="two-col">${gridHtml}</div>` : ''}${checksHtml}`
       : '';
     return modeFieldsHtml + subSection;
   },
@@ -3786,6 +3814,20 @@ const App = {
         if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
         if(!d.etat){ this.toast("Merci d'indiquer l'état de l'article."); return; }
+        const subObj = this.subById(d.category, d.subcategory);
+        if(subObj && Array.isArray(subObj.fields)){
+          for(const f of subObj.fields){
+            if(!f.required) continue;
+            const el = document.getElementById(`fldAttr_${f.name}`);
+            if(el) this.setAttr(f.name, el.value.trim());
+            const v = String((d.attrs && d.attrs[f.name]) || '').trim();
+            if(!v){
+              this.toast(`Merci de renseigner : ${f.label}.`);
+              if(el && typeof el.focus === 'function') el.focus();
+              return;
+            }
+          }
+        }
       }
       if(d.step===3){
         const villeEl = document.getElementById('fldVille');
