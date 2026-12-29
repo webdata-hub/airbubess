@@ -49,18 +49,30 @@ const CATEGORIES = [
       {name:'equipements',label:'Équipements & Options',type:'checkboxes',options:['Caméra de recul','Toit ouvrant','Intérieur cuir','Jantes alliage','Bluetooth / Écran tactile']}]},
     { id:'motos', name:'Motos & Scooters', fields:[
       {name:'marque',label:'Marque',type:'text'},{name:'annee',label:'Année',type:'number'},
+      {name:'kilometrage',label:'Kilométrage (km)',type:'number'},
+      {name:'carburant',label:'Carburant',type:'select',options:['Essence','Diesel','Hybride','Électrique']},
+      {name:'boite',label:'Boîte de vitesse',type:'select',options:['Manuelle','Automatique']},
       {name:'cylindree',label:'Cylindrée (cc)',type:'number'}]},
-    { id:'location-voitures', name:'Location de voitures', fields:[
+    { id:'utilitaires-camions', name:'Utilitaires & Camions', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'annee',label:'Année',type:'number'},
+      {name:'kilometrage',label:'Kilométrage (km)',type:'number'},
+      {name:'carburant',label:'Carburant',type:'select',options:['Essence','Diesel','Hybride','Électrique']},
+      {name:'boite',label:'Boîte de vitesse',type:'select',options:['Manuelle','Automatique']}]},
+    { id:'pieces-detachees', name:'Pièces détachées', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'type',label:'Type de pièce',type:'text'}]},
+    { id:'equipements-auto', name:'Équipements & Accessoires auto', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'type',label:"Type d'équipement",type:'text'}]},
+    { id:'location-vehicules', name:'Location de véhicules', fields:[
       {name:'marque',label:'Marque',type:'text'},{name:'prixJour',label:'Prix par jour (FCFA)',type:'number'}]}
   ]},
   { id:'immobilier', name:'Immobilier', icon:'🏠', subs:[
-    { id:'appartements-vente', name:'Appartements - Vente', fields:[
+    { id:'appartements', name:'Appartements', fields:[
       {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
       {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
       {name:'etage',label:'Étage',type:'text'},
       {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
       {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]},
-    { id:'maisons-vente', name:'Maisons - Vente', fields:[
+    { id:'maisons-villas', name:'Maisons & Villas', fields:[
       {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
       {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
       {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
@@ -68,73 +80,106 @@ const CATEGORIES = [
     { id:'terrains', name:'Terrains', fields:[
       {name:'superficie',label:'Surface (m²)',type:'number'},
       {name:'titre',label:'Titre foncier',type:'select',options:['Titre foncier','Bail','Délibération','Autre']}]},
-    { id:'location-immobilier', name:'Location', fields:[
+    { id:'bureaux-commerces', name:'Bureaux & Commerces', fields:[
+      {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
+      {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]},
+    { id:'locations-meublees', name:'Locations meublées', fields:[
       {name:'superficie',label:'Surface (m²)',type:'number'},{name:'pieces',label:'Nombre de pièces',type:'number'},
       {name:'chambres',label:'Chambres',type:'number'},{name:'sallesBain',label:'Salles de bain',type:'number'},
       {name:'loyerMensuel',label:'Loyer mensuel (FCFA)',type:'number'},
+      {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]},
+    { id:'colocation', name:'Colocation', fields:[
+      {name:'superficie',label:'Surface (m²)',type:'number'},{name:'chambres',label:'Chambres',type:'number'},
+      {name:'sallesBain',label:'Salles de bain',type:'number'},{name:'loyerMensuel',label:'Loyer mensuel (FCFA)',type:'number'},
       {name:'meuble',label:'Meublé',type:'select',options:['Oui','Non']},
       {name:'equipementsImmo',label:'Équipements',type:'checkboxes',options:['Climatisation','Groupe électrogène',"Réservoir d'eau",'Gardiennage 24h/24','Parking']}]}
   ]},
   { id:'electronique', name:'Électronique', icon:'📱', subs:[
-    { id:'telephones', name:'Téléphones', fields:[
+    { id:'telephones', name:'Téléphones & Smartphones', fields:[
       {name:'marque',label:'Marque',type:'text'},
-      {name:'stockage',label:'Capacité de stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
+      {name:'stockage',label:'Stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
+      {name:'couleur',label:'Couleur',type:'text'},
       {name:'ram',label:'RAM',type:'select',options:['2 Go','3 Go','4 Go','6 Go','8 Go','12 Go','16 Go']},
-      {name:'couleur',label:'Couleur',type:'text'},
-      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
-    { id:'ordinateurs', name:'Ordinateurs', fields:[
-      {name:'marque',label:'Marque',type:'text'},
-      {name:'stockage',label:'Capacité de stockage',type:'select',options:['128 Go','256 Go','512 Go','1 To','2 To']},
-      {name:'ram',label:'RAM',type:'select',options:['4 Go','8 Go','16 Go','32 Go','64 Go']},
-      {name:'couleur',label:'Couleur',type:'text'},
       {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
     { id:'tablettes', name:'Tablettes', fields:[
       {name:'marque',label:'Marque',type:'text'},
-      {name:'stockage',label:'Capacité de stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
-      {name:'ram',label:'RAM',type:'select',options:['2 Go','4 Go','6 Go','8 Go','12 Go','16 Go']},
+      {name:'stockage',label:'Stockage',type:'select',options:['64 Go','128 Go','256 Go','512 Go','1 To']},
       {name:'couleur',label:'Couleur',type:'text'},
-      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]}
+      {name:'ram',label:'RAM',type:'select',options:['2 Go','4 Go','6 Go','8 Go','12 Go','16 Go']},
+      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
+    { id:'ordinateurs', name:'Ordinateurs & Laptops', fields:[
+      {name:'marque',label:'Marque',type:'text'},
+      {name:'stockage',label:'Stockage',type:'select',options:['128 Go','256 Go','512 Go','1 To','2 To']},
+      {name:'couleur',label:'Couleur',type:'text'},
+      {name:'ram',label:'RAM',type:'select',options:['4 Go','8 Go','16 Go','32 Go','64 Go']},
+      {name:'accessoires',label:'Accessoires inclus',type:'checkboxes',options:["Boîte d'origine",'Chargeur','Facture']}]},
+    { id:'tv-audio-video', name:'TV, Audio & Vidéo', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'},{name:'type',label:'Type',type:'text'}]},
+    { id:'consoles-jeux', name:'Consoles & Jeux vidéo', fields:[
+      {name:'marque',label:'Marque',type:'text'},
+      {name:'stockage',label:'Stockage',type:'select',options:['128 Go','256 Go','512 Go','1 To','2 To']},
+      {name:'couleur',label:'Couleur',type:'text'}]},
+    { id:'appareils-photo', name:'Appareils photo', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'},{name:'type',label:'Type',type:'text'}]},
+    { id:'accessoires-tech', name:'Accessoires tech', fields:[
+      {name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'},{name:'type',label:'Type',type:'text'}]}
   ]},
   { id:'mode', name:'Mode', icon:'👗', subs:[
-    { id:'vetements', name:'Vêtements', fields:[
-      {name:'taille',label:'Taille',type:'text'},{name:'genre',label:'Genre',type:'select',options:['Homme','Femme','Enfant','Unisexe']}]},
-    { id:'chaussures', name:'Chaussures', fields:[
-      {name:'pointure',label:'Pointure',type:'number'},{name:'genre',label:'Genre',type:'select',options:['Homme','Femme','Enfant']}]},
+    { id:'vetements-femme', name:'Vêtements Femme', fields:[{name:'taille',label:'Taille',type:'text'}]},
+    { id:'vetements-homme', name:'Vêtements Homme', fields:[{name:'taille',label:'Taille',type:'text'}]},
+    { id:'vetements-enfant', name:'Vêtements Enfant & Bébé', fields:[{name:'taille',label:'Taille',type:'text'}]},
+    { id:'chaussures', name:'Chaussures', fields:[{name:'pointure',label:'Pointure',type:'number'}]},
+    { id:'montres-bijoux', name:'Montres & Bijoux', fields:[]},
+    { id:'sacs-bagagerie', name:'Sacs & Bagagerie', fields:[]},
     { id:'accessoires-mode', name:'Accessoires', fields:[{name:'type',label:'Type',type:'text'}]}
   ]},
   { id:'maison-jardin', name:'Maison & Jardin', icon:'🛋️', subs:[
-    { id:'meubles', name:'Meubles', fields:[
-      {name:'matiere',label:'Matière',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]},
-    { id:'electromenager', name:'Électroménager', fields:[
-      {name:'marque',label:'Marque',type:'text'},{name:'etat',label:'État',type:'select',options:['Neuf','Occasion']}]}
+    { id:'meubles', name:'Meubles', fields:[{name:'matiere',label:'Matière',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]},
+    { id:'electromenager', name:'Électroménager', fields:[{name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]},
+    { id:'decoration', name:'Décoration', fields:[{name:'matiere',label:'Matière',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]},
+    { id:'vaisselle-cuisine', name:'Vaisselle & Cuisine', fields:[{name:'matiere',label:'Matière',type:'text'},{name:'type',label:'Type',type:'text'}]},
+    { id:'linge-maison', name:'Linge de maison', fields:[{name:'matiere',label:'Matière',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]},
+    { id:'jardin-exterieur', name:'Jardin & Extérieur', fields:[{name:'type',label:'Type',type:'text'},{name:'matiere',label:'Matière',type:'text'}]},
+    { id:'bricolage-outillage', name:'Bricolage & Outillage', fields:[{name:'marque',label:'Marque',type:'text'},{name:'type',label:'Type',type:'text'}]}
   ]},
   { id:'emploi', name:'Emploi', icon:'💼', subs:[
     { id:'offres-emploi', name:"Offres d'emploi", fields:[
       {name:'contrat',label:'Type de contrat',type:'select',options:['CDI','CDD','Stage','Freelance']},
       {name:'secteur',label:'Secteur',type:'text'}]},
     { id:'demandes-emploi', name:"Demandes d'emploi", fields:[
-      {name:'domaine',label:'Domaine',type:'text'},{name:'experience',label:"Années d'expérience",type:'number'}]}
+      {name:'domaine',label:'Domaine',type:'text'},{name:'experience',label:"Années d'expérience",type:'number'}]},
+    { id:'stages-alternance', name:'Stages & Alternance', fields:[
+      {name:'secteur',label:'Secteur',type:'text'},{name:'duree',label:'Durée',type:'text'}]},
+    { id:'freelance-missions', name:'Freelance & Missions', fields:[
+      {name:'domaine',label:'Domaine',type:'text'},{name:'secteur',label:'Secteur',type:'text'}]}
   ]},
   { id:'services', name:'Services', icon:'🛠️', subs:[
-    { id:'cours', name:'Cours & Formations', fields:[
-      {name:'matiere',label:'Matière',type:'text'},{name:'niveau',label:'Niveau',type:'text'}]},
-    { id:'reparation', name:'Réparation', fields:[{name:'domaine',label:'Domaine',type:'text'}]},
-    { id:'evenementiel', name:'Événementiel', fields:[{name:'typeEvenement',label:"Type d'événement",type:'text'}]}
+    { id:'reparation', name:'Réparation & Dépannage', fields:[{name:'domaine',label:'Domaine',type:'text'}]},
+    { id:'cours', name:'Cours & Formations', fields:[{name:'matiere',label:'Matière',type:'text'},{name:'niveau',label:'Niveau',type:'text'}]},
+    { id:'evenementiel', name:'Événementiel & Traiteur', fields:[{name:'typeEvenement',label:"Type d'événement",type:'text'}]},
+    { id:'transport-demenagement', name:'Transport & Déménagement', fields:[{name:'zone',label:'Zone couverte',type:'text'},{name:'typeVehicule',label:'Type de véhicule',type:'text'}]},
+    { id:'beaute-bien-etre', name:'Beauté & Bien-être', fields:[{name:'prestation',label:'Prestation',type:'text'}]},
+    { id:'services-informatiques', name:'Services informatiques', fields:[{name:'domaine',label:'Domaine',type:'text'}]}
   ]},
   { id:'loisirs', name:'Loisirs & Divers', icon:'🎮', subs:[
-    { id:'jeux-videos', name:'Jeux vidéo', fields:[{name:'plateforme',label:'Plateforme',type:'text'}]},
-    { id:'sport', name:'Sport & Loisirs', fields:[{name:'type',label:'Type',type:'text'}]}
+    { id:'sport', name:'Sport & Fitness', fields:[{name:'type',label:'Type',type:'text'},{name:'marque',label:'Marque',type:'text'}]},
+    { id:'livres-films-musique', name:'Livres, Films & Musique', fields:[{name:'type',label:'Type',type:'text'}]},
+    { id:'instruments-musique', name:'Instruments de musique', fields:[{name:'marque',label:'Marque',type:'text'},{name:'type',label:'Type',type:'text'}]},
+    { id:'jeux-jouets', name:'Jeux & Jouets', fields:[{name:'type',label:'Type',type:'text'},{name:'age',label:'Âge recommandé',type:'text'}]},
+    { id:'velos-trottinettes', name:'Vélos & Trottinettes', fields:[{name:'marque',label:'Marque',type:'text'},{name:'couleur',label:'Couleur',type:'text'}]}
   ]},
   { id:'animaux', name:'Animaux', icon:'🐾', subs:[
-    { id:'chiens-chats', name:'Chiens & Chats', fields:[
-      {name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
-    { id:'volailles-betail', name:'Volailles & Bétail', fields:[
-      {name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]}
+    { id:'chiens', name:'Chiens', fields:[{name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
+    { id:'chats', name:'Chats', fields:[{name:'race',label:'Race',type:'text'},{name:'age',label:'Âge (mois)',type:'number'}]},
+    { id:'oiseaux-volailles', name:'Oiseaux & Volailles', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]},
+    { id:'moutons-betail', name:'Moutons & Bétail', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]},
+    { id:'accessoires-alimentation', name:'Accessoires & Alimentation', fields:[{name:'type',label:'Type',type:'text'}]}
   ]},
   { id:'agriculture', name:'Agriculture', icon:'🌾', subs:[
-    { id:'materiel-agricole', name:'Matériel agricole', fields:[{name:'type',label:'Type de matériel',type:'text'}]},
-    { id:'recoltes', name:'Récoltes & Produits', fields:[
-      {name:'produit',label:'Produit',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]}
+    { id:'materiel-agricole', name:'Matériel agricole', fields:[{name:'type',label:'Type de matériel',type:'text'},{name:'marque',label:'Marque',type:'text'}]},
+    { id:'semences-engrais', name:'Semences & Engrais', fields:[{name:'type',label:'Type',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]},
+    { id:'produits-agricoles', name:'Produits agricoles', fields:[{name:'produit',label:'Produit',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]},
+    { id:'elevage', name:'Élevage', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]}
   ]}
 ];
 
@@ -563,7 +608,9 @@ const App = {
         if(Array.isArray(parsedB)) badges = parsedB;
       }catch(e){ badges = []; }
     }
-    const attrs = (a.attrs && typeof a.attrs === 'object') ? a.attrs : {};
+    const rawDetails = (a.details && typeof a.details === 'object' && !Array.isArray(a.details)) ? a.details : {};
+    const rawAttrs = (a.attrs && typeof a.attrs === 'object' && !Array.isArray(a.attrs)) ? a.attrs : {};
+    const attrs = { ...rawDetails, ...rawAttrs };
     const etat = String(a.etat || attrs.etat || attrs.etatBien || '').trim();
     const livraisonDisponible = typeof a.livraison_disponible === 'boolean'
       ? a.livraison_disponible
@@ -593,6 +640,7 @@ const App = {
       matiere,
       marque,
       genre,
+      details: attrs,
       photos,
       sellerId: a.seller_id,
       status: a.status || 'En_attente',
@@ -1653,8 +1701,26 @@ const App = {
     }
   },
   userById(id){ return this.state.users.find(u=>u.id===id); },
+  SUBCATEGORY_ALIASES: {
+    'appartements-vente': 'appartements',
+    'maisons-vente': 'maisons-villas',
+    'location-immobilier': 'locations-meublees',
+    'location-voitures': 'location-vehicules',
+    'vetements': 'vetements-homme',
+    'jeux-videos': 'consoles-jeux',
+    'chiens-chats': 'chiens',
+    'volailles-betail': 'oiseaux-volailles',
+    'recoltes': 'produits-agricoles'
+  },
   catById(id){ return CATEGORIES.find(c=>c.id===id); },
-  subById(catId, subId){ const c=this.catById(catId); return c ? c.subs.find(s=>s.id===subId) : null; },
+  subById(catId, subId){
+    const c = this.catById(catId);
+    if(!c) return null;
+    const direct = c.subs.find(s=>s.id===subId);
+    if(direct) return direct;
+    const alias = this.SUBCATEGORY_ALIASES[subId];
+    return alias ? c.subs.find(s=>s.id===alias) || null : null;
+  },
   uid(prefix){ return prefix + '_' + Math.random().toString(36).slice(2,9); },
   escapeHtml(str){ return (str||'').replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); },
 
@@ -2181,31 +2247,53 @@ const App = {
     const cat = this.catById(ad.category);
     const fav = this.state.favorites.has(ad.id);
 
-    const attrsObj = (ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
+    const rawDetails = (ad.details && typeof ad.details === 'object' && !Array.isArray(ad.details)) ? ad.details : {};
+    const rawAttrs = (ad.attrs && typeof ad.attrs === 'object' && !Array.isArray(ad.attrs)) ? ad.attrs : {};
+    const attrsObj = { ...rawDetails, ...rawAttrs };
     const adMeta = this.getAdMetaFields(ad);
     const fmtAttrVal = (val)=>{
       if(Array.isArray(val)) return val.map(x=>String(x||'').trim()).filter(Boolean).join(', ');
       if(typeof val === 'boolean') return val ? 'Oui' : 'Non';
       return String(val ?? '').trim();
     };
-    const generalRowsData = [
-      ['État', adMeta.etat],
-      ["Type d'annonceur", attrsObj.typeAnnonceur || (seller && seller.type === 'pro' ? 'Professionnel / Boutique' : '')],
-      ['Livraison disponible', adMeta.livraison ? 'Oui' : 'Non'],
-      ['Ville', ad.ville],
-      ['Quartier', ad.quartier]
-    ].filter(([, v]) => fmtAttrVal(v) !== '');
-    const generalRows = generalRowsData.map(([lbl, v]) => `<tr><td>${this.escapeHtml(lbl)}</td><td><b>${this.escapeHtml(fmtAttrVal(v))}</b></td></tr>`).join('');
     const isModeAcc = this.isModeOrAccessoiresCategory(ad.category, ad.subcategory);
-    const subRows = sub ? sub.fields.map(f=>{
-      const v = attrsObj[f.name];
-      if(f.name === 'etat' && adMeta.etat) return '';
-      if(isModeAcc && ['couleur','matiere','marque','genre'].includes(f.name)) return '';
-      const formatted = fmtAttrVal(v);
-      if(formatted === '') return '';
-      return `<tr><td>${this.escapeHtml(f.label)}</td><td><b>${this.escapeHtml(formatted)}</b></td></tr>`;
-    }).join('') : '';
-    const attrsRows = generalRows + subRows;
+    const seenKeys = new Set(['prixNegociable','echangePossible','etat','etatBien','livraison_disponible','livraisonDisponible','typeAnnonceur','whatsapp','ville','quartier','region']);
+    const tableEntries = [];
+    const pushRow = (key, label, value)=>{
+      const formatted = fmtAttrVal(value);
+      if(formatted === '') return;
+      if(key) seenKeys.add(key);
+      tableEntries.push([label, formatted]);
+    };
+    pushRow('etat', 'État', adMeta.etat);
+    pushRow('typeAnnonceur', "Type d'annonceur", attrsObj.typeAnnonceur || (seller && seller.type === 'pro' ? 'Professionnel / Boutique' : ''));
+    pushRow('livraison_disponible', 'Livraison disponible', adMeta.livraison ? 'Oui' : 'Non');
+    pushRow('ville', 'Ville', ad.ville);
+    pushRow('quartier', 'Quartier', ad.quartier);
+    if(isModeAcc){
+      pushRow('couleur', 'Couleur', adMeta.couleur);
+      pushRow('matiere', 'Matière', adMeta.matiere);
+      pushRow('marque', 'Marque', adMeta.marque);
+      pushRow('genre', 'Genre', adMeta.genre);
+    }
+    if(sub && Array.isArray(sub.fields)){
+      sub.fields.forEach(f=>{
+        if(seenKeys.has(f.name)) return;
+        pushRow(f.name, f.label, attrsObj[f.name]);
+      });
+    }
+    const EXTRA_LABELS = {
+      marque:'Marque', modele:'Modèle', annee:'Année', kilometrage:'Kilométrage (km)',
+      carburant:'Carburant', boite:'Boîte de vitesse', stockage:'Stockage',
+      couleur:'Couleur', matiere:'Matière', genre:'Genre', taille:'Taille', pointure:'Pointure',
+      ram:'RAM', superficie:'Surface (m²)', pieces:'Nombre de pièces', chambres:'Chambres',
+      sallesBain:'Salles de bain', meuble:'Meublé', origine:'Origine / Dédouanement', climatisation:'Climatisation'
+    };
+    Object.entries(attrsObj).forEach(([k, v])=>{
+      if(seenKeys.has(k) || !EXTRA_LABELS[k]) return;
+      pushRow(k, EXTRA_LABELS[k], v);
+    });
+    const attrsRows = tableEntries.map(([lbl, v]) => `<tr><td>${this.escapeHtml(lbl)}</td><td><b>${this.escapeHtml(v)}</b></td></tr>`).join('');
     const modeBadgesList = [
       adMeta.couleur ? { icon:'🎨', label:'Couleur', value:adMeta.couleur } : null,
       adMeta.matiere ? { icon:'🧵', label:'Matière', value:adMeta.matiere } : null,
@@ -3468,7 +3556,7 @@ const App = {
   },
   MODE_COULEUR_OPTIONS: ['Noir', 'Blanc', 'Or', 'Argent', 'Marron', 'Bleu', 'Rouge', 'Autre'],
   MODE_MATIERE_OPTIONS: ['Cuir', 'Acier inoxydable', 'Or', 'Argent', 'Tissu', 'Plastique', 'Autre'],
-  MODE_GENRE_OPTIONS: ['Homme', 'Femme', 'Mixte'],
+  MODE_GENRE_OPTIONS: ['Homme', 'Femme', 'Mixte', 'Enfant'],
   isModeOrAccessoiresCategory(categoryId, subcategoryId){
     const c = String(categoryId || '').toLowerCase();
     const s = String(subcategoryId || '').toLowerCase();
@@ -3490,26 +3578,27 @@ const App = {
   renderDynamicFieldsHtml(d){
     const sub = this.subById(d.category, d.subcategory);
     if(!sub) return '';
-    const isModeAcc = this.isModeOrAccessoiresCategory(d.category, d.subcategory);
+    const isModeAcc = d.category === 'mode' || this.isModeOrAccessoiresCategory(d.category, d.subcategory);
     const attrs = d.attrs || {};
     let modeFieldsHtml = '';
-    if(isModeAcc){
+    if(isModeAcc && d.category === 'mode'){
       const couleurVal = d.couleur ?? attrs.couleur ?? '';
       const matiereVal = d.matiere ?? attrs.matiere ?? '';
       const marqueVal = d.marque ?? attrs.marque ?? '';
       const genreVal = d.genre ?? attrs.genre ?? '';
+      const matiereHighlight = ['montres-bijoux','sacs-bagagerie','accessoires-mode'].includes(sub.id);
       modeFieldsHtml = `
         <h4 class="post-section-title">Caractéristiques — Mode & Accessoires</h4>
         <div class="two-col">
           <div class="form-row">
-            <label for="fldCouleur">Couleur</label>
+            <label for="fldCouleur">Couleur (optionnel)</label>
             <select id="fldCouleur" onchange="App.setDraftModeField('couleur', this.value)">
               <option value="">Choisir...</option>
               ${this.MODE_COULEUR_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${couleurVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
             </select>
           </div>
           <div class="form-row">
-            <label for="fldMatiere">Matière</label>
+            <label for="fldMatiere">Matière${matiereHighlight ? ' (recommandé)' : ' (optionnel)'}</label>
             <select id="fldMatiere" onchange="App.setDraftModeField('matiere', this.value)">
               <option value="">Choisir...</option>
               ${this.MODE_MATIERE_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${matiereVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
@@ -3520,7 +3609,7 @@ const App = {
             <input type="text" id="fldMarque" value="${this.escapeHtml(String(marqueVal))}" placeholder="Ex : Zara, Casio, Gucci..." oninput="App.setDraftModeField('marque', this.value)">
           </div>
           <div class="form-row">
-            <label for="fldGenre">Genre</label>
+            <label for="fldGenre">Genre (optionnel)</label>
             <select id="fldGenre" onchange="App.setDraftModeField('genre', this.value)">
               <option value="">Choisir...</option>
               ${this.MODE_GENRE_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${genreVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
@@ -3529,7 +3618,7 @@ const App = {
         </div>
       `;
     }
-    const standardFields = sub.fields.filter(f=>f.type!=='checkboxes' && !(isModeAcc && ['couleur','matiere','marque','genre'].includes(f.name)));
+    const standardFields = sub.fields.filter(f=>f.type!=='checkboxes' && !(d.category === 'mode' && ['couleur','matiere','marque','genre'].includes(f.name)));
     const checkboxFields = sub.fields.filter(f=>f.type==='checkboxes');
     const gridHtml = standardFields.map(f=>{
       const val = d.attrs[f.name] || '';
@@ -4157,9 +4246,10 @@ const App = {
               views: 0,
               attrs: payload.attrs
             };
-            // Essaie d'enregistrer aussi les colonnes dédiées (etat, livraison_disponible, whatsapp, couleur, matiere, marque, genre)
+            // Essaie d'enregistrer aussi details JSONB + colonnes dédiées (etat, livraison_disponible, whatsapp, couleur, matiere, marque, genre)
             const adRow = {
               ...baseAdRow,
+              details: payload.attrs,
               etat: payload.etat,
               livraison_disponible: payload.livraison_disponible,
               whatsapp: payload.whatsapp,
@@ -4183,7 +4273,7 @@ const App = {
               const errCode0 = String(errObj0.code || '');
               const isMissingCol = errCode0 === 'PGRST204'
                 || errMsg0.includes('could not find')
-                || (errMsg0.includes('column') && /etat|livraison_disponible|whatsapp|couleur|matiere|marque|genre/.test(errMsg0));
+                || (errMsg0.includes('column') && /details|etat|livraison_disponible|whatsapp|couleur|matiere|marque|genre/.test(errMsg0));
               if(isMissingCol){
                 res = await tryInsert(baseAdRow);
                 if(!res.ok && baseAdRow.status === 'Validee'){

@@ -54,5 +54,12 @@ begin
   ) then
     execute 'alter table public.ads add column whatsapp text';
   end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'ads' and column_name = 'details'
+  ) then
+    execute 'alter table public.ads add column details jsonb default ''{}''::jsonb';
+  end if;
 end;
 $$;
