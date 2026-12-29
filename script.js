@@ -236,7 +236,11 @@ const CATEGORIES = [
     { id:'evenementiel', name:'Événementiel & Traiteur', fields:[{name:'typeEvenement',label:"Type d'événement",type:'text'}]},
     { id:'transport-demenagement', name:'Transport & Déménagement', fields:[{name:'zone',label:'Zone couverte',type:'text'},{name:'typeVehicule',label:'Type de véhicule',type:'text'}]},
     { id:'beaute-bien-etre', name:'Beauté & Bien-être', fields:[{name:'prestation',label:'Prestation',type:'text'}]},
-    { id:'services-informatiques', name:'Services informatiques', fields:[{name:'domaine',label:'Domaine',type:'text'}]}
+    { id:'services-informatiques', name:'Services informatiques', fields:[{name:'domaine',label:'Domaine',type:'text'}]},
+    { id:'hotels-auberges-residences', name:'Hôtels, Auberges & Résidences', fields: HOTELS_RESTOS_FIELDS },
+    { id:'restaurants-cafes-traiteurs', name:'Restaurants, Cafés & Traiteurs', fields: HOTELS_RESTOS_FIELDS },
+    { id:'credit-finance-assurance', name:'Crédit, Finance & Assurance', fields: FINANCE_ASSURANCE_FIELDS },
+    { id:'comptabilite-gestion', name:'Comptabilité & Gestion', fields: FINANCE_ASSURANCE_FIELDS }
   ]},
   { id:'loisirs', name:'Loisirs & Divers', icon:'🎮', subs:[
     { id:'sport', name:'Sport & Fitness', fields:[{name:'type',label:'Type',type:'text'},{name:'marque',label:'Marque',type:'text'}]},
@@ -265,21 +269,6 @@ const CATEGORIES = [
     { id:'commerce-bureau', name:'Équipement Commerce & Bureau', fields: MATERIEL_PRO_FIELDS },
     { id:'outillage-machines', name:'Outillage & Machines industrielles', fields: MATERIEL_PRO_FIELDS },
     { id:'transport-manutention', name:'Transport & Manutention', fields: MATERIEL_PRO_FIELDS }
-  ]},
-  { id:'finance-assurance', name:'Finance & Assurance', icon:'🏦', subs:[
-    { id:'credit-immo-auto', name:'Crédit Immobilier & Auto (Courtage)', fields: FINANCE_ASSURANCE_FIELDS },
-    { id:'credit-pro-entreprise', name:'Crédit Professionnel & Entreprise', fields: FINANCE_ASSURANCE_FIELDS },
-    { id:'assurance-auto-sante-hab', name:'Assurance Auto, Santé & Habitation', fields: FINANCE_ASSURANCE_FIELDS },
-    { id:'comptabilite-gestion', name:'Comptabilité & Gestion', fields: FINANCE_ASSURANCE_FIELDS },
-    { id:'conseil-financier-invest', name:'Conseil Financier & Investissement', fields: FINANCE_ASSURANCE_FIELDS }
-  ]},
-  { id:'hotels-restaurants', name:'Hôtels & Restaurants', icon:'🏨', subs:[
-    { id:'hotels-auberges', name:'Hôtels & Auberges', fields: HOTELS_RESTOS_FIELDS },
-    { id:'residences-appart-hotels', name:'Résidences & Appart-hôtels', fields: HOTELS_RESTOS_FIELDS },
-    { id:'restaurants-maquis', name:'Restaurants & Maquis', fields: HOTELS_RESTOS_FIELDS },
-    { id:'cafes-salons-the', name:'Cafés & Salons de thé', fields: HOTELS_RESTOS_FIELDS },
-    { id:'fast-food-livraison', name:'Fast-food & Livraison de repas', fields: HOTELS_RESTOS_FIELDS },
-    { id:'traiteur-evenements', name:'Traiteur & Événements', fields: HOTELS_RESTOS_FIELDS }
   ]}
 ];
 
@@ -1810,7 +1799,20 @@ const App = {
     'jeux-videos': 'consoles-jeux',
     'chiens-chats': 'chiens',
     'volailles-betail': 'oiseaux-volailles',
-    'recoltes': 'produits-agricoles'
+    'recoltes': 'produits-agricoles',
+    'hotels-auberges': 'hotels-auberges-residences',
+    'residences-appart-hotels': 'hotels-auberges-residences',
+    'restaurants-maquis': 'restaurants-cafes-traiteurs',
+    'cafes-salons-the': 'restaurants-cafes-traiteurs',
+    'fast-food-livraison': 'restaurants-cafes-traiteurs',
+    'traiteur-evenements': 'restaurants-cafes-traiteurs',
+    'credit-immo-auto': 'credit-finance-assurance',
+    'credit-pro-entreprise': 'credit-finance-assurance',
+    'assurance-auto-sante-hab': 'credit-finance-assurance',
+    'conseil-financier-invest': 'credit-finance-assurance'
+  },
+  isFinanceAd(categoryId, subcategoryId){
+    return categoryId === 'finance-assurance' || subcategoryId === 'credit-finance-assurance' || subcategoryId === 'comptabilite-gestion';
   },
   catById(id){ return CATEGORIES.find(c=>c.id===id); },
   subById(catId, subId){
@@ -2506,7 +2508,7 @@ const App = {
               <span>Réf. ${ad.id}</span>
             </div>
             ${modeBadgesHtml}
-            ${ad.category==='finance-assurance' ? this.financeWarningHTML(true) : ''}
+            ${this.isFinanceAd(ad.category, ad.subcategory) ? this.financeWarningHTML(true) : ''}
             <div class="share-row">
               <span class="share-label">Partager :</span>
               <button class="share-btn wa" onclick="App.shareVia('wa','${ad.id}')">${this.ICONS.wa} WhatsApp</button>
@@ -3819,7 +3821,7 @@ const App = {
         </div>
       </div>`;
     }).join('');
-    const financeNote = d.category === 'finance-assurance' ? this.financeWarningHTML(true) : '';
+    const financeNote = this.isFinanceAd(d.category, d.subcategory) ? this.financeWarningHTML(true) : '';
     const subSection = (gridHtml || checksHtml || financeNote)
       ? `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4>${financeNote}${gridHtml ? `<div class="two-col">${gridHtml}</div>` : ''}${checksHtml}`
       : '';
