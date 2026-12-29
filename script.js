@@ -1837,9 +1837,34 @@ const App = {
 
   /* ---------- NAV CATÉGORIES + BANNIÈRE PERFORMANCE ---------- */
   renderCatNav(){
-    document.getElementById('catNav').innerHTML = CATEGORIES.map(c=>
+    const navEl = document.getElementById('catNav');
+    if(!navEl) return;
+    navEl.innerHTML = CATEGORIES.map(c=>
       `<a onclick="App.filterAndGo('${c.id}')">${c.icon} ${c.name}</a>`
     ).join('');
+    const track = document.getElementById('catNavTrack');
+    if(track && !this._catNavBound){
+      this._catNavBound = true;
+      track.addEventListener('scroll', ()=>this.updateCatNavArrows(), { passive:true });
+      window.addEventListener('resize', ()=>this.updateCatNavArrows(), { passive:true });
+    }
+    requestAnimationFrame(()=>this.updateCatNavArrows());
+    setTimeout(()=>this.updateCatNavArrows(), 200);
+  },
+  scrollCatNav(dir){
+    const track = document.getElementById('catNavTrack');
+    if(!track) return;
+    const step = Math.max(220, Math.round(track.clientWidth * 0.65));
+    track.scrollBy({ left: dir * step, behavior:'smooth' });
+  },
+  updateCatNavArrows(){
+    const track = document.getElementById('catNavTrack');
+    const prevBtn = document.getElementById('catScrollPrev');
+    const nextBtn = document.getElementById('catScrollNext');
+    if(!track || !prevBtn || !nextBtn) return;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    prevBtn.classList.toggle('hidden', track.scrollLeft <= 4 || maxScroll <= 4);
+    nextBtn.classList.toggle('hidden', maxScroll <= 4 || track.scrollLeft >= maxScroll - 4);
   },
   filterAndGo(catId){
     this.state.filters = { category:catId, subcategory:null, region:null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:'', gratuitOnly:false };

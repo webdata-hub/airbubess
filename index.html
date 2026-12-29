@@ -72,7 +72,7 @@
       <input type="text" id="searchInput" placeholder="Que recherchez-vous ? (ex: iPhone, Toyota, Appartement Almadies...)">
       <select id="searchRegion" aria-label="Région" onchange="App.onHeaderRegionChange(this.value)"></select>
       <select id="searchVille" class="hidden" aria-label="Ville ou département"></select>
-      <button onclick="App.doHeaderSearch()">Rechercher</button>
+      <button type="button" class="header-search-btn" onclick="App.doHeaderSearch()" aria-label="Rechercher"><span class="search-btn-ico" aria-hidden="true">🔍</span><span class="search-btn-text">Rechercher</span></button>
     </div>
     <div class="header-actions">
       <button class="icon-btn" onclick="App.go('favoris')">♥ <span class="label-text">Favoris</span><span class="badge-count hidden" id="favCount">0</span></button>
@@ -82,8 +82,12 @@
       <button class="btn-primary" onclick="App.go('post')">+ Déposer une annonce</button>
     </div>
   </div>
-  <nav class="category-nav">
-    <div class="container" id="catNav"></div>
+  <nav class="category-nav" aria-label="Catégories">
+    <button type="button" class="cat-scroll-btn prev hidden" id="catScrollPrev" aria-label="Catégories précédentes" onclick="App.scrollCatNav(-1)">‹</button>
+    <div class="category-nav-track" id="catNavTrack">
+      <div class="container" id="catNav"></div>
+    </div>
+    <button type="button" class="cat-scroll-btn next hidden" id="catScrollNext" aria-label="Voir les catégories suivantes" onclick="App.scrollCatNav(1)">›</button>
   </nav>
 </header>
 
