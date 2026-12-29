@@ -37,6 +37,14 @@ const REGIONS = {
 };
 
 /* ---------------------- DONNÉES : CATÉGORIES ---------------------- */
+const MATERIEL_PRO_FIELDS = [
+  {name:'marque',label:'Marque',type:'text'},
+  {name:'modele',label:'Modèle / Référence',type:'text'},
+  {name:'anneeFabrication',label:'Année de fabrication (optionnel)',type:'number'},
+  {name:'alimentation',label:'Alimentation / Énergie',type:'select',options:['Électrique','Diesel','Essence','Manuel','Autre']},
+  {name:'optionsGaranties',label:'Options / Garanties',type:'checkboxes',options:['Garantie incluse','Facture avec TVA','Livraison / Installation possible',"Prêt à l'emploi"]}
+];
+
 const CATEGORIES = [
   { id:'vehicules', name:'Véhicules', icon:'🚗', subs:[
     { id:'voitures', name:'Voitures', fields:[
@@ -180,6 +188,14 @@ const CATEGORIES = [
     { id:'semences-engrais', name:'Semences & Engrais', fields:[{name:'type',label:'Type',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]},
     { id:'produits-agricoles', name:'Produits agricoles', fields:[{name:'produit',label:'Produit',type:'text'},{name:'quantite',label:'Quantité (kg)',type:'number'}]},
     { id:'elevage', name:'Élevage', fields:[{name:'espece',label:'Espèce',type:'text'},{name:'quantite',label:'Quantité',type:'number'}]}
+  ]},
+  { id:'materiel-professionnel', name:'Matériel Professionnel', icon:'🏗️', subs:[
+    { id:'btp-construction', name:'BTP & Construction', fields: MATERIEL_PRO_FIELDS },
+    { id:'restaurant-hotellerie', name:'Matériel Restaurant & Hôtellerie', fields: MATERIEL_PRO_FIELDS },
+    { id:'materiel-medical', name:'Matériel Médical', fields: MATERIEL_PRO_FIELDS },
+    { id:'commerce-bureau', name:'Équipement Commerce & Bureau', fields: MATERIEL_PRO_FIELDS },
+    { id:'outillage-machines', name:'Outillage & Machines industrielles', fields: MATERIEL_PRO_FIELDS },
+    { id:'transport-manutention', name:'Transport & Manutention', fields: MATERIEL_PRO_FIELDS }
   ]}
 ];
 
@@ -2283,7 +2299,8 @@ const App = {
       });
     }
     const EXTRA_LABELS = {
-      marque:'Marque', modele:'Modèle', annee:'Année', kilometrage:'Kilométrage (km)',
+      marque:'Marque', modele:'Modèle / Référence', annee:'Année', anneeFabrication:'Année de fabrication',
+      alimentation:'Alimentation / Énergie', optionsGaranties:'Options / Garanties', kilometrage:'Kilométrage (km)',
       carburant:'Carburant', boite:'Boîte de vitesse', stockage:'Stockage',
       couleur:'Couleur', matiere:'Matière', genre:'Genre', taille:'Taille', pointure:'Pointure',
       ram:'RAM', superficie:'Surface (m²)', pieces:'Nombre de pièces', chambres:'Chambres',
