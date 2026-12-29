@@ -100,6 +100,12 @@ const FINANCE_ASSURANCE_FIELDS = [
   {name:'optionsFinance',label:'Options',type:'checkboxes',options:['Organisme agréé','Étude de dossier gratuite','Accompagnement en ligne']}
 ];
 
+const HOTELS_RESTOS_FIELDS = [
+  {name:'etablissement',label:"Nom de l'établissement",type:'text',placeholder:'Ex : Hôtel Teranga, Restaurant Chez Fatou...'},
+  {name:'cuisineStanding',label:'Type de cuisine / Standing (optionnel)',type:'text',placeholder:'Ex : Sénégalaise, Internationale, 3 étoiles...'},
+  {name:'optionsServices',label:'Options & Services',type:'checkboxes',options:['Wi-Fi gratuit','Climatisation','Piscine','Parking','Livraison à domicile','Réservation WhatsApp']}
+];
+
 const CATEGORIES = [
   { id:'vehicules', name:'Véhicules', icon:'🚗', subs:[
     { id:'voitures', name:'Voitures', fields:[
@@ -258,6 +264,14 @@ const CATEGORIES = [
     { id:'assurance-auto-sante-hab', name:'Assurance Auto, Santé & Habitation', fields: FINANCE_ASSURANCE_FIELDS },
     { id:'comptabilite-gestion', name:'Comptabilité & Gestion', fields: FINANCE_ASSURANCE_FIELDS },
     { id:'conseil-financier-invest', name:'Conseil Financier & Investissement', fields: FINANCE_ASSURANCE_FIELDS }
+  ]},
+  { id:'hotels-restaurants', name:'Hôtels & Restaurants', icon:'🏨', subs:[
+    { id:'hotels-auberges', name:'Hôtels & Auberges', fields: HOTELS_RESTOS_FIELDS },
+    { id:'residences-appart-hotels', name:'Résidences & Appart-hôtels', fields: HOTELS_RESTOS_FIELDS },
+    { id:'restaurants-maquis', name:'Restaurants & Maquis', fields: HOTELS_RESTOS_FIELDS },
+    { id:'cafes-salons-the', name:'Cafés & Salons de thé', fields: HOTELS_RESTOS_FIELDS },
+    { id:'fast-food-livraison', name:'Fast-food & Livraison de repas', fields: HOTELS_RESTOS_FIELDS },
+    { id:'traiteur-evenements', name:'Traiteur & Événements', fields: HOTELS_RESTOS_FIELDS }
   ]}
 ];
 
@@ -2386,7 +2400,9 @@ const App = {
       marque:'Marque', modele:'Modèle / Référence', annee:'Année', anneeFabrication:'Année de fabrication',
       alimentation:'Alimentation / Énergie', optionsGaranties:'Options / Garanties',
       organisme:"Nom de l'organisme / Cabinet", typeService:'Type de service',
-      publicConcerne:'Public concerné', optionsFinance:'Options', kilometrage:'Kilométrage (km)',
+      publicConcerne:'Public concerné', optionsFinance:'Options',
+      etablissement:"Nom de l'établissement", cuisineStanding:'Type de cuisine / Standing',
+      optionsServices:'Options & Services', kilometrage:'Kilométrage (km)',
       carburant:'Carburant', boite:'Boîte de vitesse', stockage:'Stockage',
       couleur:'Couleur', matiere:'Matière', genre:'Genre', taille:'Taille', pointure:'Pointure',
       ram:'RAM', superficie:'Surface (m²)', pieces:'Nombre de pièces', chambres:'Chambres',
@@ -3566,31 +3582,26 @@ const App = {
         ${this.renderDynamicFieldsHtml(d)}
       `;
     } else if(d.step===3){
-      const regionsList = Object.keys(REGIONS);
       if(!d.region && d.ville) d.region = this.VILLE_REGION_MAP[d.ville] || '';
-      const villesList = (d.region && REGIONS[d.region]) ? Object.keys(REGIONS[d.region].villes) : [];
+      const optgroupsHtml = Object.keys(REGIONS).map(reg=>{
+        const villes = (REGIONS[reg] && REGIONS[reg].villes) ? Object.keys(REGIONS[reg].villes) : [];
+        return `<optgroup label="${this.escapeHtml(reg)}">${villes.map(v=>`<option value="${this.escapeHtml(v)}" ${d.ville===v?'selected':''}>${this.escapeHtml(v)}</option>`).join('')}</optgroup>`;
+      }).join('');
       const quartierPh = this.getQuartierPlaceholder(d.ville, d.region);
       stepHtml = `
         <h3>3. Localisation & Contact WhatsApp</h3>
         <div class="two-col">
           <div class="form-row">
-            <label for="fldRegion">Région *</label>
-            <select id="fldRegion" required aria-required="true" onchange="App.setDraftLocation('region', this.value)">
-              <option value="">Choisir une région...</option>
-              ${regionsList.map(r=>`<option value="${this.escapeHtml(r)}" ${d.region===r?'selected':''}>${this.escapeHtml(r)}</option>`).join('')}
+            <label for="fldVille">Ville *</label>
+            <select id="fldVille" required aria-required="true" onchange="App.setDraftLocation('ville', this.value)">
+              <option value="">Choisir une ville / un département...</option>
+              ${optgroupsHtml}
             </select>
           </div>
           <div class="form-row">
-            <label for="fldVille">Ville / Département *</label>
-            <select id="fldVille" required aria-required="true" ${villesList.length?'':'disabled'} onchange="App.setDraftLocation('ville', this.value)">
-              <option value="">${villesList.length ? 'Choisir une ville / un département...' : "Choisissez d'abord une région..."}</option>
-              ${villesList.map(v=>`<option value="${this.escapeHtml(v)}" ${d.ville===v?'selected':''}>${this.escapeHtml(v)}</option>`).join('')}
-            </select>
+            <label for="fldQuartier">Quartier / Commune *</label>
+            <input type="text" id="fldQuartier" required aria-required="true" value="${this.escapeHtml(d.quartier||'')}" placeholder="${this.escapeHtml(quartierPh)}" oninput="App.state.postDraft.quartier=this.value">
           </div>
-        </div>
-        <div class="form-row">
-          <label for="fldQuartier">Quartier / Commune *</label>
-          <input type="text" id="fldQuartier" required aria-required="true" value="${this.escapeHtml(d.quartier||'')}" placeholder="${this.escapeHtml(quartierPh)}" oninput="App.state.postDraft.quartier=this.value">
         </div>
         <div class="form-row">
           <label for="fldWhatsapp">Numéro WhatsApp * (+221)</label>
@@ -3830,20 +3841,10 @@ const App = {
     const d = this.state.postDraft;
     if(level==='region'){
       d.region = val;
-      d.ville = '';
-      const villeEl = document.getElementById('fldVille');
-      if(villeEl){
-        const villes = (val && REGIONS[val]) ? Object.keys(REGIONS[val].villes) : [];
-        villeEl.disabled = !villes.length;
-        villeEl.innerHTML = `<option value="">${villes.length ? 'Choisir une ville / un département...' : "Choisissez d'abord une région..."}</option>` +
-          villes.map(v=>`<option value="${this.escapeHtml(v)}">${this.escapeHtml(v)}</option>`).join('');
-      }
-      const qEl = document.getElementById('fldQuartier');
-      if(qEl) qEl.placeholder = this.getQuartierPlaceholder('', val);
     }
     if(level==='ville'){
       d.ville = val;
-      if(!d.region && val) d.region = this.VILLE_REGION_MAP[val] || '';
+      d.region = val ? (this.VILLE_REGION_MAP[val] || '') : '';
       const qEl = document.getElementById('fldQuartier');
       if(qEl) qEl.placeholder = this.getQuartierPlaceholder(val, d.region);
     }
@@ -3925,15 +3926,12 @@ const App = {
         }
       }
       if(d.step===3){
-        const regEl = document.getElementById('fldRegion');
         const villeEl = document.getElementById('fldVille');
         const quartierEl = document.getElementById('fldQuartier');
         const waEl = document.getElementById('fldWhatsapp');
-        if(regEl) d.region = regEl.value.trim();
-        if(villeEl){ d.ville = villeEl.value.trim(); if(!d.region && d.ville) d.region = this.VILLE_REGION_MAP[d.ville] || ''; }
+        if(villeEl){ d.ville = villeEl.value.trim(); d.region = this.VILLE_REGION_MAP[d.ville] || d.region || ''; }
         if(quartierEl) d.quartier = quartierEl.value.trim();
         if(waEl) d.whatsapp = waEl.value.trim();
-        if(!d.region){ this.toast('Veuillez sélectionner une région.'); if(regEl) regEl.focus(); return; }
         if(!d.ville){ this.toast('Veuillez sélectionner une ville ou un département.'); if(villeEl) villeEl.focus(); return; }
         if(!d.quartier){ this.toast('Veuillez renseigner le quartier ou la commune.'); if(quartierEl) quartierEl.focus(); return; }
         if(!d.whatsapp){ this.toast('Veuillez renseigner un numéro WhatsApp obligatoire (+221).'); if(waEl) waEl.focus(); return; }
