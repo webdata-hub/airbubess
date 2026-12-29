@@ -571,6 +571,10 @@ const App = {
         ? attrs.livraison_disponible
         : String(attrs.livraisonDisponible || '').toLowerCase() === 'oui');
     const whatsapp = String(a.whatsapp || attrs.whatsapp || '').trim();
+    const couleur = String(a.couleur || attrs.couleur || '').trim();
+    const matiere = String(a.matiere || attrs.matiere || '').trim();
+    const marque = String(a.marque || attrs.marque || '').trim();
+    const genre = String(a.genre || attrs.genre || '').trim();
     return {
       id: a.id,
       title: a.title || '',
@@ -585,6 +589,10 @@ const App = {
       etat,
       livraison_disponible: livraisonDisponible,
       whatsapp,
+      couleur,
+      matiere,
+      marque,
+      genre,
       photos,
       sellerId: a.seller_id,
       status: a.status || 'En_attente',
@@ -1911,7 +1919,11 @@ const App = {
         ? attrs.livraison_disponible
         : String(attrs.livraisonDisponible || '').toLowerCase() === 'oui');
     const whatsapp = String((ad && ad.whatsapp) || attrs.whatsapp || '').trim();
-    return { etat, livraison, whatsapp };
+    const couleur = String((ad && ad.couleur) || attrs.couleur || '').trim();
+    const matiere = String((ad && ad.matiere) || attrs.matiere || '').trim();
+    const marque = String((ad && ad.marque) || attrs.marque || '').trim();
+    const genre = String((ad && ad.genre) || attrs.genre || '').trim();
+    return { etat, livraison, whatsapp, couleur, matiere, marque, genre };
   },
   formatWhatsAppHref(rawPhone, adTitle){
     let digits = String(rawPhone || '').replace(/\D+/g, '');
@@ -2184,14 +2196,25 @@ const App = {
       ['Quartier', ad.quartier]
     ].filter(([, v]) => fmtAttrVal(v) !== '');
     const generalRows = generalRowsData.map(([lbl, v]) => `<tr><td>${this.escapeHtml(lbl)}</td><td><b>${this.escapeHtml(fmtAttrVal(v))}</b></td></tr>`).join('');
+    const isModeAcc = this.isModeOrAccessoiresCategory(ad.category, ad.subcategory);
     const subRows = sub ? sub.fields.map(f=>{
       const v = attrsObj[f.name];
       if(f.name === 'etat' && adMeta.etat) return '';
+      if(isModeAcc && ['couleur','matiere','marque','genre'].includes(f.name)) return '';
       const formatted = fmtAttrVal(v);
       if(formatted === '') return '';
       return `<tr><td>${this.escapeHtml(f.label)}</td><td><b>${this.escapeHtml(formatted)}</b></td></tr>`;
     }).join('') : '';
     const attrsRows = generalRows + subRows;
+    const modeBadgesList = [
+      adMeta.couleur ? { icon:'🎨', label:'Couleur', value:adMeta.couleur } : null,
+      adMeta.matiere ? { icon:'🧵', label:'Matière', value:adMeta.matiere } : null,
+      adMeta.marque ? { icon:'🏷️', label:'Marque', value:adMeta.marque } : null,
+      adMeta.genre ? { icon:'👤', label:'Genre', value:adMeta.genre } : null
+    ].filter(Boolean);
+    const modeBadgesHtml = modeBadgesList.length
+      ? `<div class="detail-mode-badges" aria-label="Caractéristiques">${modeBadgesList.map(b=>`<span class="mode-attr-badge"><span>${b.icon}</span><small>${this.escapeHtml(b.label)} :</small><b>${this.escapeHtml(b.value)}</b></span>`).join('')}</div>`
+      : '';
     const priceTagsHtml = [
       attrsObj.prixNegociable ? '<span class="detail-price-tag">💬 Prix négociable</span>' : '',
       attrsObj.echangePossible ? '<span class="detail-price-tag">🔄 Échange possible</span>' : '',
@@ -2241,6 +2264,7 @@ const App = {
               <span>👁️ ${ad.views} vues</span>
               <span>Réf. ${ad.id}</span>
             </div>
+            ${modeBadgesHtml}
             <div class="share-row">
               <span class="share-label">Partager :</span>
               <button class="share-btn wa" onclick="App.shareVia('wa','${ad.id}')">${this.ICONS.wa} WhatsApp</button>
@@ -3387,7 +3411,11 @@ const App = {
       const summaryMeta = [
         d.etat ? 'État : ' + d.etat : '',
         d.livraison_disponible ? '🚚 Livraison disponible' : '',
-        d.whatsapp ? 'WhatsApp : ' + d.whatsapp : ''
+        d.whatsapp ? 'WhatsApp : ' + d.whatsapp : '',
+        d.couleur ? 'Couleur : ' + d.couleur : '',
+        d.matiere ? 'Matière : ' + d.matiere : '',
+        d.marque ? 'Marque : ' + d.marque : '',
+        d.genre ? 'Genre : ' + d.genre : ''
       ].filter(Boolean).join(' · ');
       stepHtml = `
         <h3>5. Type de compte & récapitulatif</h3>
@@ -3438,10 +3466,70 @@ const App = {
       zone.addEventListener('drop', e=>{ e.preventDefault(); zone.classList.remove('dragover'); this.handleFiles(e.dataTransfer.files); });
     }
   },
+  MODE_COULEUR_OPTIONS: ['Noir', 'Blanc', 'Or', 'Argent', 'Marron', 'Bleu', 'Rouge', 'Autre'],
+  MODE_MATIERE_OPTIONS: ['Cuir', 'Acier inoxydable', 'Or', 'Argent', 'Tissu', 'Plastique', 'Autre'],
+  MODE_GENRE_OPTIONS: ['Homme', 'Femme', 'Mixte'],
+  isModeOrAccessoiresCategory(categoryId, subcategoryId){
+    const c = String(categoryId || '').toLowerCase();
+    const s = String(subcategoryId || '').toLowerCase();
+    if(c === 'mode' || c === 'accessoires' || s === 'accessoires-mode' || s.includes('accessoire')) return true;
+    const cat = this.catById(categoryId);
+    const sub = this.subById(categoryId, subcategoryId);
+    const catName = String(cat && cat.name || '').toLowerCase();
+    const subName = String(sub && sub.name || '').toLowerCase();
+    return catName.includes('mode') || catName.includes('accessoire') || subName.includes('accessoire');
+  },
+  setDraftModeField(key, val){
+    const d = this.state.postDraft;
+    if(!d) return;
+    if(!d.attrs) d.attrs = {};
+    const v = String(val || '');
+    d[key] = v;
+    d.attrs[key] = v;
+  },
   renderDynamicFieldsHtml(d){
     const sub = this.subById(d.category, d.subcategory);
     if(!sub) return '';
-    const standardFields = sub.fields.filter(f=>f.type!=='checkboxes');
+    const isModeAcc = this.isModeOrAccessoiresCategory(d.category, d.subcategory);
+    const attrs = d.attrs || {};
+    let modeFieldsHtml = '';
+    if(isModeAcc){
+      const couleurVal = d.couleur ?? attrs.couleur ?? '';
+      const matiereVal = d.matiere ?? attrs.matiere ?? '';
+      const marqueVal = d.marque ?? attrs.marque ?? '';
+      const genreVal = d.genre ?? attrs.genre ?? '';
+      modeFieldsHtml = `
+        <h4 class="post-section-title">Caractéristiques — Mode & Accessoires</h4>
+        <div class="two-col">
+          <div class="form-row">
+            <label for="fldCouleur">Couleur</label>
+            <select id="fldCouleur" onchange="App.setDraftModeField('couleur', this.value)">
+              <option value="">Choisir...</option>
+              ${this.MODE_COULEUR_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${couleurVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="fldMatiere">Matière</label>
+            <select id="fldMatiere" onchange="App.setDraftModeField('matiere', this.value)">
+              <option value="">Choisir...</option>
+              ${this.MODE_MATIERE_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${matiereVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label for="fldMarque">Marque (optionnel)</label>
+            <input type="text" id="fldMarque" value="${this.escapeHtml(String(marqueVal))}" placeholder="Ex : Zara, Casio, Gucci..." oninput="App.setDraftModeField('marque', this.value)">
+          </div>
+          <div class="form-row">
+            <label for="fldGenre">Genre</label>
+            <select id="fldGenre" onchange="App.setDraftModeField('genre', this.value)">
+              <option value="">Choisir...</option>
+              ${this.MODE_GENRE_OPTIONS.map(o=>`<option value="${this.escapeHtml(o)}" ${genreVal===o?'selected':''}>${this.escapeHtml(o)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      `;
+    }
+    const standardFields = sub.fields.filter(f=>f.type!=='checkboxes' && !(isModeAcc && ['couleur','matiere','marque','genre'].includes(f.name)));
     const checkboxFields = sub.fields.filter(f=>f.type==='checkboxes');
     const gridHtml = standardFields.map(f=>{
       const val = d.attrs[f.name] || '';
@@ -3471,11 +3559,14 @@ const App = {
         </div>
       </div>`;
     }).join('');
-    return `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4><div class="two-col">${gridHtml}</div>${checksHtml}`;
+    const subSection = (gridHtml || checksHtml)
+      ? `<h4 class="post-section-title">Caractéristiques — ${this.escapeHtml(sub.name)}</h4>${gridHtml ? `<div class="two-col">${gridHtml}</div>` : ''}${checksHtml}`
+      : '';
+    return modeFieldsHtml + subSection;
   },
   preserveGeneralAttrs(oldAttrs){
     const keep = {};
-    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','whatsapp'].forEach(k=>{
+    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','whatsapp','couleur','matiere','marque','genre'].forEach(k=>{
       if(oldAttrs && oldAttrs[k] !== undefined && oldAttrs[k] !== '') keep[k] = oldAttrs[k];
     });
     return keep;
@@ -3575,8 +3666,16 @@ const App = {
         d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
         const etatEl = document.getElementById('fldEtat');
         const livEl = document.getElementById('fldLivraisonDispo');
+        const couleurEl = document.getElementById('fldCouleur');
+        const matiereEl = document.getElementById('fldMatiere');
+        const marqueEl = document.getElementById('fldMarque');
+        const genreEl = document.getElementById('fldGenre');
         if(etatEl) this.setDraftEtat(etatEl.value);
         if(livEl) this.setDraftLivraison(livEl.checked);
+        if(couleurEl) this.setDraftModeField('couleur', couleurEl.value.trim());
+        if(matiereEl) this.setDraftModeField('matiere', matiereEl.value.trim());
+        if(marqueEl) this.setDraftModeField('marque', marqueEl.value.trim());
+        if(genreEl) this.setDraftModeField('genre', genreEl.value.trim());
         if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
         if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
         if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
@@ -3972,6 +4071,11 @@ const App = {
         const cleanEtat = String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim();
         const cleanLivraison = Boolean(d.livraison_disponible || rawAttrs.livraison_disponible || rawAttrs.livraisonDisponible === 'Oui');
         const cleanWhatsapp = String(d.whatsapp || rawAttrs.whatsapp || '').trim();
+        const isModeAcc = this.isModeOrAccessoiresCategory(d.category, d.subcategory);
+        const cleanCouleur = isModeAcc ? String(d.couleur || rawAttrs.couleur || '').trim() : String(rawAttrs.couleur || '').trim();
+        const cleanMatiere = isModeAcc ? String(d.matiere || rawAttrs.matiere || '').trim() : String(rawAttrs.matiere || '').trim();
+        const cleanMarque = isModeAcc ? String(d.marque || rawAttrs.marque || '').trim() : String(rawAttrs.marque || '').trim();
+        const cleanGenre = isModeAcc ? String(d.genre || rawAttrs.genre || '').trim() : String(rawAttrs.genre || '').trim();
         const cleanVille = String(d.ville || '').trim();
         const cleanQuartier = String(d.quartier || '').trim();
         const cleanRegion = String(d.region || this.VILLE_REGION_MAP[cleanVille] || '').trim();
@@ -3982,6 +4086,10 @@ const App = {
         cleanAttrs.livraisonDisponible = cleanLivraison ? 'Oui' : 'Non';
         if(cleanWhatsapp) cleanAttrs.whatsapp = cleanWhatsapp;
         else delete cleanAttrs.whatsapp;
+        if(cleanCouleur) cleanAttrs.couleur = cleanCouleur;
+        if(cleanMatiere) cleanAttrs.matiere = cleanMatiere;
+        if(cleanMarque) cleanAttrs.marque = cleanMarque;
+        if(cleanGenre) cleanAttrs.genre = cleanGenre;
         if(!cleanAttrs.typeAnnonceur){
           cleanAttrs.typeAnnonceur = d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier';
         }
@@ -3999,6 +4107,10 @@ const App = {
           etat: cleanEtat,
           livraison_disponible: cleanLivraison,
           whatsapp: cleanWhatsapp,
+          couleur: cleanCouleur || null,
+          matiere: cleanMatiere || null,
+          marque: cleanMarque || null,
+          genre: cleanGenre || null,
           photos: safePhotos,
           attrs: cleanAttrs
         };
@@ -4026,7 +4138,7 @@ const App = {
             const targetStatus = moderation.status === 'Validee' ? 'Validee' : 'En_attente';
             setPublishing(true, '⏳ Enregistrement dans Supabase...');
 
-            // Colonnes de base public.ads + attrs JSONB (contenant etat, livraison_disponible, whatsapp)
+            // Colonnes de base public.ads + attrs JSONB (contenant etat, livraison_disponible, whatsapp, couleur, matiere, marque, genre)
             const baseAdRow = {
               id: this.sbGenId('ad'),
               title: payload.title,
@@ -4045,12 +4157,16 @@ const App = {
               views: 0,
               attrs: payload.attrs
             };
-            // Essaie d'enregistrer aussi les colonnes dédiées (etat, livraison_disponible, whatsapp)
+            // Essaie d'enregistrer aussi les colonnes dédiées (etat, livraison_disponible, whatsapp, couleur, matiere, marque, genre)
             const adRow = {
               ...baseAdRow,
               etat: payload.etat,
               livraison_disponible: payload.livraison_disponible,
-              whatsapp: payload.whatsapp
+              whatsapp: payload.whatsapp,
+              couleur: payload.couleur,
+              matiere: payload.matiere,
+              marque: payload.marque,
+              genre: payload.genre
             };
             const tryInsert = async (rowObj) => this.sbRestFetch('/ads', {
               method:'POST',
@@ -4059,13 +4175,16 @@ const App = {
             });
             let res = await tryInsert(adRow);
 
-            // Repli schéma compact : si la table public.ads n'a pas encore les colonnes top-level
-            // etat / livraison_disponible / whatsapp, on réessaie immédiatement via baseAdRow (attrs JSONB).
+            // Repli schéma compact : si certaines colonnes top-level n'existent pas encore dans public.ads,
+            // on réessaie immédiatement via baseAdRow (toutes les valeurs restent enregistrées dans attrs JSONB).
             if(!res.ok){
               const errObj0 = (res.data && typeof res.data === 'object') ? res.data : {};
               const errMsg0 = String(errObj0.message || errObj0.details || errObj0.hint || '').toLowerCase();
               const errCode0 = String(errObj0.code || '');
-              if(errCode0 === 'PGRST204' || errMsg0.includes('could not find') || (errMsg0.includes('column') && (errMsg0.includes('etat') || errMsg0.includes('livraison_disponible') || errMsg0.includes('whatsapp')))){
+              const isMissingCol = errCode0 === 'PGRST204'
+                || errMsg0.includes('could not find')
+                || (errMsg0.includes('column') && /etat|livraison_disponible|whatsapp|couleur|matiere|marque|genre/.test(errMsg0));
+              if(isMissingCol){
                 res = await tryInsert(baseAdRow);
                 if(!res.ok && baseAdRow.status === 'Validee'){
                   const rlsObj = (res.data && typeof res.data === 'object') ? res.data : {};
