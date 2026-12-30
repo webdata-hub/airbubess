@@ -841,6 +841,66 @@ const App = {
       reader.readAsDataURL(file);
     });
   },
+  dataUrlToBlob(dataUrl){
+    try{
+      if(!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:')) return null;
+      const comma = dataUrl.indexOf(',');
+      if(comma === -1) return null;
+      const header = dataUrl.slice(5, comma);
+      const mime = header.split(';')[0] || 'image/jpeg';
+      const isBase64 = /;base64/i.test(header);
+      const raw = dataUrl.slice(comma + 1);
+      if(!isBase64){
+        return new Blob([decodeURIComponent(raw)], { type: mime });
+      }
+      const binStr = atob(raw);
+      const len = binStr.length;
+      const bytes = new Uint8Array(len);
+      for(let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }catch(_){
+      return null;
+    }
+  },
+  async uploadAdPhotoToStorage(dataUrl, adId, index = 0){
+    if(!dataUrl || typeof dataUrl !== 'string') return { url: dataUrl, usedFallback: false };
+    if(!dataUrl.startsWith('data:image/') || dataUrl.startsWith('data:image/svg+xml')){
+      return { url: dataUrl, usedFallback: false };
+    }
+    const cfg = this.getSupabaseConfig();
+    if(!cfg.supabaseUrl || !cfg.supabaseAnonKey){
+      return { url: dataUrl, usedFallback: true, reason: 'supabase_not_configured' };
+    }
+    const blob = this.dataUrlToBlob(dataUrl);
+    if(!blob) return { url: dataUrl, usedFallback: true, reason: 'blob_convert_failed' };
+    const mime = String(blob.type || 'image/jpeg').toLowerCase();
+    const ext = mime.includes('webp') ? 'webp' : (mime.includes('png') ? 'png' : (mime.includes('gif') ? 'gif' : 'jpg'));
+    const safeAdId = String(adId || 'ad').replace(/[^a-zA-Z0-9_-]/g, '');
+    const safeName = `${safeAdId}_${index}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    try{
+      const res = await fetch(`${cfg.supabaseUrl}/storage/v1/object/ads-photos/${safeName}`, {
+        method: 'POST',
+        headers: {
+          'apikey': cfg.supabaseAnonKey,
+          'Authorization': 'Bearer ' + (this.state.userToken || cfg.supabaseAnonKey),
+          'Content-Type': mime,
+          'cache-control': '31536000',
+          'x-upsert': 'true'
+        },
+        body: blob
+      });
+      if(res.ok){
+        return {
+          url: `${cfg.supabaseUrl}/storage/v1/object/public/ads-photos/${safeName}`,
+          usedFallback: false
+        };
+      }
+      const errText = await res.text().catch(()=>'');
+      return { url: dataUrl, usedFallback: true, reason: `HTTP ${res.status} ${errText.slice(0, 120)}` };
+    }catch(e){
+      return { url: dataUrl, usedFallback: true, reason: e && e.message ? e.message : 'network_error' };
+    }
+  },
   sbMapBanner(b){
     return {
       id: b.id,
@@ -4683,11 +4743,23 @@ const App = {
             setPublishing(true, '⏳ Vérification automatique...');
             const moderation = await this.moderateAdWithAI(payload);
             const targetStatus = moderation.status === 'Validee' ? 'Validee' : 'En_attente';
+
+            const newAdId = this.sbGenId('ad');
+            const hasInlineImages = Array.isArray(payload.photos) && payload.photos.some(p => typeof p === 'string' && p.startsWith('data:image/') && !p.startsWith('data:image/svg+xml'));
+            let finalPhotos = payload.photos;
+            if(hasInlineImages){
+              setPublishing(true, '⏳ Envoi des photos...');
+              const uploaded = await Promise.all(
+                payload.photos.map((p, idx) => this.uploadAdPhotoToStorage(p, newAdId, idx))
+              );
+              finalPhotos = uploaded.map((u, idx) => (u && u.url) ? u.url : payload.photos[idx]);
+              payload.photos = finalPhotos;
+            }
             setPublishing(true, '⏳ Enregistrement dans Supabase...');
 
             // Colonnes de base public.ads + attrs JSONB (contenant etat, livraison_disponible, whatsapp, couleur, matiere, marque, genre)
             const baseAdRow = {
-              id: this.sbGenId('ad'),
+              id: newAdId,
               title: payload.title,
               description: payload.description,
               price: payload.price,
@@ -4697,7 +4769,7 @@ const App = {
               region: payload.region,
               ville: payload.ville,
               quartier: payload.quartier,
-              photos: payload.photos,
+              photos: finalPhotos,
               seller_id: user.id,
               status: targetStatus,
               badges: user.type === 'pro' ? ['pro'] : [],
