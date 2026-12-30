@@ -629,6 +629,7 @@ const App = {
       quartier: a.quartier || '',
       etat: a.etat || '',
       livraison_disponible: Boolean(a.livraison_disponible),
+      surDevis: Boolean(a.surDevis || (a.attrs && (a.attrs.surDevis || a.attrs.prixSurDevis))),
       status: a.status || 'Validee',
       badges: Array.isArray(a.badges) ? a.badges : [],
       photos: Array.isArray(a.photos) && a.photos.length ? [a.photos[0]] : [],
@@ -743,6 +744,7 @@ const App = {
       quartier: a.quartier || attrs.quartier || '',
       etat,
       livraison_disponible: livraisonDisponible,
+      surDevis: Boolean(a.surDevis || a.sur_devis || attrs.surDevis || attrs.prixSurDevis),
       whatsapp,
       couleur,
       matiere,
@@ -1576,6 +1578,26 @@ const App = {
 
   /* ---------- UTILITAIRES ---------- */
   fmtPrice(n){ return new Intl.NumberFormat('fr-FR').format(n) + ' FCFA'; },
+  SUR_DEVIS_DEFAULT_CATEGORIES: ['services', 'emploi'],
+  isSurDevisDefaultCategory(categoryId){
+    return this.SUR_DEVIS_DEFAULT_CATEGORIES.includes(String(categoryId || '').toLowerCase());
+  },
+  isAdSurDevis(ad){
+    if(!ad || ad.gratuit) return false;
+    const attrs = (ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
+    const explicit = Boolean(ad.surDevis || ad.sur_devis || attrs.surDevis || attrs.prixSurDevis);
+    const priceNum = (ad.price === null || ad.price === undefined || ad.price === '') ? 0 : Number(ad.price);
+    const isZero = !Number.isFinite(priceNum) || priceNum <= 0;
+    if(explicit && isZero) return true;
+    if(isZero && (ad._partial || this.isSurDevisDefaultCategory(ad.category))) return true;
+    return false;
+  },
+  formatAdPrice(ad){
+    if(!ad) return this.fmtPrice(0);
+    if(ad.gratuit) return 'Gratuit';
+    if(this.isAdSurDevis(ad)) return 'Sur devis';
+    return this.fmtPrice(Number(ad.price || 0));
+  },
   timeAgo(ts){
     const diff = Math.floor((Date.now()-ts)/86400000);
     if(diff<=0) return "Aujourd'hui";
@@ -2251,7 +2273,7 @@ const App = {
         ${statusTag}
       </div>
       <div class="body">
-        <p class="price">${ad.gratuit? 'Gratuit' : this.fmtPrice(ad.price)}</p>
+        <p class="price">${this.formatAdPrice(ad)}</p>
         <p class="title">${this.escapeHtml(ad.title)}</p>
         ${metaChips}
         <p class="loc">📍 ${locStr} · ${this.timeAgo(ad.createdAt)}</p>
@@ -2515,7 +2537,7 @@ const App = {
     };
     const isModeAcc = this.isModeOrAccessoiresCategory(ad.category, ad.subcategory);
     const hideProdMeta = this.shouldHideEtatAndEchange(ad.category);
-    const seenKeys = new Set(['prixNegociable','echangePossible','etat','etatBien','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','typeAnnonceur','whatsapp','ville','quartier','region']);
+    const seenKeys = new Set(['prixNegociable','surDevis','prixSurDevis','echangePossible','etat','etatBien','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','typeAnnonceur','whatsapp','ville','quartier','region']);
     const tableEntries = [];
     const pushRow = (key, label, value)=>{
       const formatted = fmtAttrVal(value);
@@ -2569,6 +2591,7 @@ const App = {
       ? `<div class="detail-mode-badges" aria-label="Caractéristiques">${modeBadgesList.map(b=>`<span class="mode-attr-badge"><span>${b.icon}</span><small>${this.escapeHtml(b.label)} :</small><b>${this.escapeHtml(b.value)}</b></span>`).join('')}</div>`
       : '';
     const priceTagsHtml = [
+      (attrsObj.surDevis || attrsObj.prixSurDevis) ? '<span class="detail-price-tag">📝 Sur devis / À convenir</span>' : '',
       attrsObj.prixNegociable ? '<span class="detail-price-tag">💬 Prix négociable</span>' : '',
       (!hideProdMeta && attrsObj.echangePossible) ? '<span class="detail-price-tag">🔄 Échange possible</span>' : '',
       adMeta.livraison ? '<span class="detail-price-tag is-delivery">🚚 Livraison disponible</span>' : '',
@@ -2607,7 +2630,7 @@ const App = {
           <div class="detail-card" style="margin-top:16px;">
             <div class="badges" style="position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
             <div class="detail-price-wrap">
-              <p class="detail-price">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)}</p>
+              <p class="detail-price">${this.formatAdPrice(ad)}</p>
               ${priceTagsHtml}
             </div>
             <h1 class="detail-title">${this.escapeHtml(ad.title)}</h1>
@@ -2738,7 +2761,7 @@ const App = {
     share: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>'
   },
   adShareUrl(adId){ return location.origin + location.pathname + '#ad:' + adId; },
-  adShareText(ad){ return `${ad.title} — ${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} | Airbubess`; },
+  adShareText(ad){ return `${ad.title} — ${this.formatAdPrice(ad)} | Airbubess`; },
   shareLinks(adId){
     const ad = this.state.ads.find(a=>a.id===adId);
     if(!ad) return null;
@@ -3670,6 +3693,7 @@ const App = {
       const hideEtatEchange = this.shouldHideEtatAndEchange(d.category);
       const showDeplacement = this.shouldShowDeplacementVisite(d.category);
       const isNego = Boolean(a.prixNegociable);
+      const isSurDevis = !d.gratuit && Boolean(a.surDevis || a.prixSurDevis);
       const isEchange = !hideEtatEchange && Boolean(a.echangePossible);
       const etatVal = hideEtatEchange ? '' : (d.etat || a.etat || a.etatBien || '');
       const typeAnnonceur = a.typeAnnonceur || (d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier');
@@ -3693,12 +3717,16 @@ const App = {
           <label class="checkbox-row"><input type="checkbox" id="fldGratuit" ${d.gratuit?'checked':''} onchange="App.toggleGratuit(this.checked)"> Cette annonce est gratuite / à donner</label>
         </div>
         <div class="form-row" id="priceRow" style="${d.gratuit?'display:none;':''}">
-          <label for="fldPrice">Prix (FCFA)</label>
-          <input type="number" id="fldPrice" value="${d.price}" placeholder="Ex : 250000">
+          <label for="fldPrice" id="fldPriceLabel">Prix (FCFA)${isSurDevis ? ' (optionnel)' : ''}</label>
+          <input type="number" id="fldPrice" value="${d.price}" placeholder="${isSurDevis ? 'Optionnel (laisser vide pour « Sur devis »)' : 'Ex : 250000'}">
           <div class="post-pill-row">
             <label class="post-pill ${isNego?'active':''}">
               <input type="checkbox" ${isNego?'checked':''} onchange="App.toggleAttrFlag('prixNegociable', this)">
               <span>💬 Prix négociable</span>
+            </label>
+            <label class="post-pill ${isSurDevis?'active':''}">
+              <input type="checkbox" id="fldSurDevis" ${isSurDevis?'checked':''} onchange="App.toggleSurDevis(this)">
+              <span>📝 Prix sur devis / À convenir</span>
             </label>
             ${hideEtatEchange ? '' : `<label class="post-pill ${isEchange?'active':''}">
               <input type="checkbox" ${isEchange?'checked':''} onchange="App.toggleAttrFlag('echangePossible', this)">
@@ -3809,7 +3837,7 @@ const App = {
           <p style="margin:0 0 6px;"><b>${this.escapeHtml(d.title)||'(Titre non renseigné)'}</b></p>
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">${cat?cat.name:''} ${sub?'› '+sub.name:''}</p>
           <p style="margin:0 0 6px;color:var(--text-muted);font-size:13px;">📍 ${this.escapeHtml([d.quartier, d.ville, d.region].filter(Boolean).join(', '))}</p>
-          <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné')}${d.attrs?.prixNegociable?' · Prix négociable':''}${d.attrs?.echangePossible?' · Échange possible':''}</p>
+          <p style="margin:0;font-weight:800;color:var(--secondary);">${d.gratuit?'Gratuit':((d.attrs?.surDevis && !Number(d.price||0))?'Sur devis':(d.price?this.fmtPrice(Number(d.price)):'Prix non renseigné'))}${d.attrs?.surDevis && Number(d.price||0)?' · Sur devis / À convenir':''}${d.attrs?.prixNegociable?' · Prix négociable':''}${(!hideProdSummary && d.attrs?.echangePossible)?' · Échange possible':''}</p>
           ${summaryMeta ? `<p style="margin:6px 0 0;color:var(--text-muted);font-size:12.5px;">${this.escapeHtml(summaryMeta)}</p>` : ''}
         </div>
         <p class="hint" style="margin-top:14px;">Vérification automatique instantanée à la publication : les annonces conformes aux règles d'Airbubess sont publiées immédiatement, sinon elles sont soumises à l'équipe de modération (« En attente »).</p>
@@ -3950,7 +3978,7 @@ const App = {
   },
   preserveGeneralAttrs(oldAttrs){
     const keep = {};
-    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','whatsapp','couleur','matiere','marque','genre'].forEach(k=>{
+    ['prixNegociable','surDevis','prixSurDevis','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','whatsapp','couleur','matiere','marque','genre'].forEach(k=>{
       if(oldAttrs && oldAttrs[k] !== undefined && oldAttrs[k] !== '') keep[k] = oldAttrs[k];
     });
     return keep;
@@ -3981,6 +4009,13 @@ const App = {
       d.deplacement_visite = false;
       delete d.attrs.deplacement_visite;
       delete d.attrs.deplacementVisite;
+    }
+    if(this.isSurDevisDefaultCategory(id) && !d.gratuit){
+      d.attrs.surDevis = true;
+      d.attrs.prixSurDevis = true;
+    } else if(!this.isSurDevisDefaultCategory(id)){
+      delete d.attrs.surDevis;
+      delete d.attrs.prixSurDevis;
     }
     this.renderPostForm();
   },
@@ -4030,7 +4065,40 @@ const App = {
     this.state.postDraft.attrs.typeAnnonceur = label;
     this.state.postDraft.sellerType = label === 'Professionnel / Boutique' ? 'pro' : 'particulier';
   },
-  toggleGratuit(checked){ this.state.postDraft.gratuit = checked; document.getElementById('priceRow').style.display = checked ? 'none':'block'; },
+  toggleGratuit(checked){
+    const d = this.state.postDraft;
+    d.gratuit = checked;
+    if(checked && d.attrs){
+      delete d.attrs.surDevis;
+      delete d.attrs.prixSurDevis;
+      const sdEl = document.getElementById('fldSurDevis');
+      if(sdEl){
+        sdEl.checked = false;
+        const lbl = sdEl.closest('.post-pill');
+        if(lbl) lbl.classList.remove('active');
+      }
+    }
+    const row = document.getElementById('priceRow');
+    if(row) row.style.display = checked ? 'none' : 'block';
+  },
+  toggleSurDevis(inputEl){
+    const d = this.state.postDraft;
+    if(!d.attrs) d.attrs = {};
+    const on = Boolean(inputEl && inputEl.checked);
+    if(on){
+      d.attrs.surDevis = true;
+      d.attrs.prixSurDevis = true;
+    } else {
+      delete d.attrs.surDevis;
+      delete d.attrs.prixSurDevis;
+    }
+    const pill = inputEl && inputEl.closest('.post-pill');
+    if(pill) pill.classList.toggle('active', on);
+    const lbl = document.getElementById('fldPriceLabel');
+    if(lbl) lbl.textContent = on ? 'Prix (FCFA) (optionnel)' : 'Prix (FCFA)';
+    const priceEl = document.getElementById('fldPrice');
+    if(priceEl) priceEl.placeholder = on ? 'Optionnel (laisser vide pour « Sur devis »)' : 'Ex : 250000';
+  },
   setDraftLocation(level, val){
     const d = this.state.postDraft;
     if(level==='region'){
@@ -4087,7 +4155,19 @@ const App = {
       if(d.step===2){
         d.title = document.getElementById('fldTitle').value.trim();
         d.description = document.getElementById('fldDesc').value.trim();
-        d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
+        const sdEl = document.getElementById('fldSurDevis');
+        if(sdEl){
+          if(sdEl.checked){
+            d.attrs.surDevis = true;
+            d.attrs.prixSurDevis = true;
+          } else {
+            delete d.attrs.surDevis;
+            delete d.attrs.prixSurDevis;
+          }
+        }
+        const isSurDevis = !d.gratuit && Boolean(d.attrs && (d.attrs.surDevis || d.attrs.prixSurDevis));
+        const rawPriceInput = document.getElementById('fldPrice') ? document.getElementById('fldPrice').value.trim() : '';
+        d.price = d.gratuit ? 0 : (rawPriceInput === '' ? (isSurDevis ? 0 : '') : rawPriceInput);
         const etatEl = document.getElementById('fldEtat');
         const livEl = document.getElementById('fldLivraisonDispo');
         const depEl = document.getElementById('fldDeplacementVisite');
@@ -4104,7 +4184,7 @@ const App = {
         if(genreEl) this.setDraftModeField('genre', genreEl.value.trim());
         if(!d.title || !d.description){ this.toast('Merci de renseigner le titre et la description.'); return; }
         if(d.title.length < 2){ this.toast('Le titre doit contenir au moins 2 caractères.'); return; }
-        if(!d.gratuit && !d.price){ this.toast('Merci de renseigner un prix ou de cocher "Gratuit".'); return; }
+        if(!d.gratuit && !isSurDevis && (d.price === '' || d.price === null || d.price === undefined)){ this.toast('Merci de renseigner un prix ou de cocher "Sur devis" / "Gratuit".'); return; }
         if(!this.shouldHideEtatAndEchange(d.category) && !d.etat){ this.toast("Merci d'indiquer l'état de l'article."); return; }
         const subObj = this.subById(d.category, d.subcategory);
         if(subObj && Array.isArray(subObj.fields)){
@@ -4380,7 +4460,7 @@ const App = {
       const sub = this.subById(payload.category, payload.subcategory);
       const adSummary = [
         `Catégorie : ${cat ? cat.name : payload.category}${sub ? ' > ' + sub.name : (payload.subcategory ? ' > ' + payload.subcategory : '')}`,
-        `Prix : ${payload.gratuit ? 'Gratuit' : `${Number(payload.price || 0).toLocaleString('fr-FR')} FCFA`}`,
+        `Prix : ${payload.gratuit ? 'Gratuit' : ((payload.attrs && payload.attrs.surDevis && !Number(payload.price || 0)) ? 'Sur devis' : `${Number(payload.price || 0).toLocaleString('fr-FR')} FCFA`)}`,
         `Localisation : ${[payload.quartier, payload.ville, payload.region].filter(Boolean).join(', ')}`,
         `Titre : ${String(payload.title || '').slice(0, 160)}`,
         `Description : ${String(payload.description || '').slice(0, 2000)}`,
@@ -4495,9 +4575,10 @@ const App = {
           }
         }
         const cleanTitle = String(d.title || '').trim().slice(0, 160);
-        const rawPrice = d.gratuit ? 0 : Number(d.price);
-        const cleanPrice = Number.isFinite(rawPrice) ? Math.max(0, Math.round(rawPrice)) : 0;
         const rawAttrs = (d.attrs && typeof d.attrs === 'object' && !Array.isArray(d.attrs)) ? d.attrs : {};
+        const isSurDevis = !d.gratuit && Boolean(rawAttrs.surDevis || rawAttrs.prixSurDevis);
+        const rawPrice = (d.gratuit || (isSurDevis && (d.price === '' || d.price === null || d.price === undefined))) ? 0 : Number(d.price);
+        const cleanPrice = Number.isFinite(rawPrice) ? Math.max(0, Math.round(rawPrice)) : 0;
         const cleanAttrs = {};
         Object.entries(rawAttrs).forEach(([k, v])=>{
           if(Array.isArray(v)){
@@ -4542,6 +4623,13 @@ const App = {
         } else {
           delete cleanAttrs.deplacement_visite;
           delete cleanAttrs.deplacementVisite;
+        }
+        if(isSurDevis){
+          cleanAttrs.surDevis = true;
+          cleanAttrs.prixSurDevis = true;
+        } else {
+          delete cleanAttrs.surDevis;
+          delete cleanAttrs.prixSurDevis;
         }
         if(cleanWhatsapp) cleanAttrs.whatsapp = cleanWhatsapp;
         else delete cleanAttrs.whatsapp;
@@ -4791,7 +4879,7 @@ const App = {
           <img src="${ad.photos[0]}">
           <div class="info">
             <h4>${this.escapeHtml(ad.title)}</h4>
-            <div class="meta">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · ${this.timeAgo(ad.createdAt)} · 👁️ ${ad.views} vues${ageInfo}</div>
+            <div class="meta">${this.formatAdPrice(ad)} · ${this.timeAgo(ad.createdAt)} · 👁️ ${ad.views} vues${ageInfo}</div>
             <span class="status-pill ${pillClass}">${pillText}</span>
             ${ad.badges.map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin-left:4px;">${b}</span>`).join('')}
             ${ad.status==='Refusee' && ad.refusalReason ? `<div class="hint" style="color:var(--urgent);margin-top:4px;">${this.escapeHtml(ad.refusalReason)}</div>`:''}
@@ -5386,7 +5474,7 @@ const App = {
         <div class="notif-txt">
           <div class="notif-title">Nouvelle annonce · ${this.escapeHtml(n.alertLabel)}</div>
           <div class="notif-sub">${this.escapeHtml(n.adTitle)}</div>
-          <div class="notif-msg">${n.adGratuit?'Gratuit':this.fmtPrice(n.adPrice)}${n.adLoc?' · 📍 '+this.escapeHtml(n.adLoc):''}</div>
+          <div class="notif-msg">${n.adGratuit?'Gratuit':(!Number(n.adPrice||0)?'Sur devis':this.fmtPrice(n.adPrice))}${n.adLoc?' · 📍 '+this.escapeHtml(n.adLoc):''}</div>
           <div class="notif-time">${this.notifTime(n.ts)}</div>
         </div>
         ${n.read?'':'<span class="notif-dot"></span>'}
@@ -5811,7 +5899,7 @@ const App = {
             const pillText = expired ? '📦 Archivée (+60j)' : this.statusLabel(ad.status);
             return `<tr>
               <td><img src="${thumb}"></td>
-              <td>${this.escapeHtml(ad.title)}<br><span style="color:var(--text-muted);font-size:11.5px;">${ad.gratuit?'Gratuit':this.fmtPrice(ad.price)} · 📍 ${this.escapeHtml(ad.ville||ad.region)}</span></td>
+              <td>${this.escapeHtml(ad.title)}<br><span style="color:var(--text-muted);font-size:11.5px;">${this.formatAdPrice(ad)} · 📍 ${this.escapeHtml(ad.ville||ad.region)}</span></td>
               <td>${seller?this.escapeHtml(seller.name):'—'}</td>
               <td><span class="status-pill ${pillClass}">${pillText}</span></td>
               <td>${(ad.badges||[]).map(b=>`<span class="badge ${b}" style="position:static;display:inline-block;margin:1px;">${b}</span>`).join('') || '—'}</td>
@@ -5929,7 +6017,7 @@ const App = {
           ${topAds.map((a,i)=>`<tr>
             <td>${i<3?['🥇','🥈','🥉'][i]:(i+1)+'.'} ${this.escapeHtml(a.title)}</td>
             <td>${this.escapeHtml(this.userById(a.sellerId)?.name||'—')}</td>
-            <td>${a.gratuit?'Gratuit':this.fmtPrice(a.price)}</td>
+            <td>${this.formatAdPrice(a)}</td>
             <td><b>${a.views||0}</b> 👁️</td>
           </tr>`).join('')}
         </tbody>
