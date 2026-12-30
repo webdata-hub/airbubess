@@ -236,6 +236,7 @@ const CATEGORIES = [
     { id:'evenementiel', name:'Événementiel & Traiteur', fields:[{name:'typeEvenement',label:"Type d'événement",type:'text'}]},
     { id:'transport-demenagement', name:'Transport & Déménagement', fields:[{name:'zone',label:'Zone couverte',type:'text'},{name:'typeVehicule',label:'Type de véhicule',type:'text'}]},
     { id:'beaute-bien-etre', name:'Beauté & Bien-être', fields:[{name:'prestation',label:'Prestation',type:'text'}]},
+    { id:'jardinage-entretien', name:'Jardinage & Entretien', fields:[{name:'prestation',label:'Type de prestation',type:'text'},{name:'zone',label:'Zone couverte',type:'text'}]},
     { id:'services-informatiques', name:'Services informatiques', fields:[{name:'domaine',label:'Domaine',type:'text'}]},
     { id:'hotels-auberges-residences', name:'Hôtels, Auberges & Résidences', fields: HOTELS_RESTOS_FIELDS },
     { id:'restaurants-cafes-traiteurs', name:'Restaurants, Cafés & Traiteurs', fields: HOTELS_RESTOS_FIELDS },
@@ -2193,18 +2194,26 @@ const App = {
   /* ---------- CARTE ANNONCE ---------- */
   getAdMetaFields(ad){
     const attrs = (ad && ad.attrs && typeof ad.attrs === 'object') ? ad.attrs : {};
-    const etat = String((ad && ad.etat) || attrs.etat || attrs.etatBien || '').trim();
-    const livraison = typeof ad?.livraison_disponible === 'boolean'
+    const rawEtat = String((ad && ad.etat) || attrs.etat || attrs.etatBien || '').trim();
+    const hideProdMeta = this.shouldHideEtatAndEchange(ad && ad.category);
+    const etat = (hideProdMeta || rawEtat.toLowerCase() === 'non applicable') ? '' : rawEtat;
+    const rawLiv = typeof ad?.livraison_disponible === 'boolean'
       ? ad.livraison_disponible
       : (typeof attrs.livraison_disponible === 'boolean'
         ? attrs.livraison_disponible
         : String(attrs.livraisonDisponible || '').toLowerCase() === 'oui');
+    const livraison = hideProdMeta ? false : rawLiv;
+    const deplacement = this.shouldShowDeplacementVisite(ad && ad.category) && Boolean(
+      (ad && ad.deplacement_visite) ||
+      attrs.deplacement_visite === true ||
+      String(attrs.deplacementVisite || '').toLowerCase() === 'oui'
+    );
     const whatsapp = String((ad && ad.whatsapp) || attrs.whatsapp || '').trim();
     const couleur = String((ad && ad.couleur) || attrs.couleur || '').trim();
     const matiere = String((ad && ad.matiere) || attrs.matiere || '').trim();
     const marque = String((ad && ad.marque) || attrs.marque || '').trim();
     const genre = String((ad && ad.genre) || attrs.genre || '').trim();
-    return { etat, livraison, whatsapp, couleur, matiere, marque, genre };
+    return { etat, livraison, deplacement, whatsapp, couleur, matiere, marque, genre };
   },
   formatWhatsAppHref(rawPhone, adTitle){
     let digits = String(rawPhone || '').replace(/\D+/g, '');
@@ -2505,7 +2514,8 @@ const App = {
       return String(val ?? '').trim();
     };
     const isModeAcc = this.isModeOrAccessoiresCategory(ad.category, ad.subcategory);
-    const seenKeys = new Set(['prixNegociable','echangePossible','etat','etatBien','livraison_disponible','livraisonDisponible','typeAnnonceur','whatsapp','ville','quartier','region']);
+    const hideProdMeta = this.shouldHideEtatAndEchange(ad.category);
+    const seenKeys = new Set(['prixNegociable','echangePossible','etat','etatBien','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','typeAnnonceur','whatsapp','ville','quartier','region']);
     const tableEntries = [];
     const pushRow = (key, label, value)=>{
       const formatted = fmtAttrVal(value);
@@ -2515,7 +2525,8 @@ const App = {
     };
     pushRow('etat', 'État', adMeta.etat);
     pushRow('typeAnnonceur', "Type d'annonceur", attrsObj.typeAnnonceur || (seller && seller.type === 'pro' ? 'Professionnel / Boutique' : ''));
-    pushRow('livraison_disponible', 'Livraison disponible', adMeta.livraison ? 'Oui' : 'Non');
+    if(!hideProdMeta) pushRow('livraison_disponible', 'Livraison disponible', adMeta.livraison ? 'Oui' : 'Non');
+    if(adMeta.deplacement) pushRow('deplacement_visite', 'Déplacement / Visite possible', 'Oui');
     pushRow('ville', 'Ville', ad.ville);
     pushRow('quartier', 'Quartier', ad.quartier);
     if(isModeAcc){
@@ -2559,8 +2570,9 @@ const App = {
       : '';
     const priceTagsHtml = [
       attrsObj.prixNegociable ? '<span class="detail-price-tag">💬 Prix négociable</span>' : '',
-      attrsObj.echangePossible ? '<span class="detail-price-tag">🔄 Échange possible</span>' : '',
-      adMeta.livraison ? '<span class="detail-price-tag is-delivery">🚚 Livraison disponible</span>' : ''
+      (!hideProdMeta && attrsObj.echangePossible) ? '<span class="detail-price-tag">🔄 Échange possible</span>' : '',
+      adMeta.livraison ? '<span class="detail-price-tag is-delivery">🚚 Livraison disponible</span>' : '',
+      adMeta.deplacement ? '<span class="detail-price-tag is-delivery">🚗 Déplacement / Visite possible</span>' : ''
     ].filter(Boolean).join('');
 
     const waPhone = adMeta.whatsapp || (seller && seller.phone ? seller.phone : '');
@@ -3632,7 +3644,7 @@ const App = {
       const defaultWa = this.state.currentUser && this.state.currentUser.phone ? this.state.currentUser.phone : '';
       this.state.postDraft = {
         step:1, title:'', description:'', price:'', gratuit:false, category:null, subcategory:null,
-        region:'', ville:'', quartier:'', etat:'', livraison_disponible:false, whatsapp:defaultWa,
+        region:'', ville:'', quartier:'', etat:'', livraison_disponible:false, deplacement_visite:false, whatsapp:defaultWa,
         photos:[], attrs:{}, sellerType: this.state.currentUser?this.state.currentUser.type:'particulier', shopName:''
       };
     }
@@ -3656,11 +3668,13 @@ const App = {
     } else if(d.step===2){
       const a = d.attrs || (d.attrs = {});
       const hideEtatEchange = this.shouldHideEtatAndEchange(d.category);
+      const showDeplacement = this.shouldShowDeplacementVisite(d.category);
       const isNego = Boolean(a.prixNegociable);
       const isEchange = !hideEtatEchange && Boolean(a.echangePossible);
       const etatVal = hideEtatEchange ? '' : (d.etat || a.etat || a.etatBien || '');
       const typeAnnonceur = a.typeAnnonceur || (d.sellerType === 'pro' ? 'Professionnel / Boutique' : 'Particulier');
-      const livraisonBool = Boolean(d.livraison_disponible || a.livraison_disponible || a.livraisonDisponible === 'Oui');
+      const livraisonBool = !hideEtatEchange && Boolean(d.livraison_disponible || a.livraison_disponible || a.livraisonDisponible === 'Oui');
+      const deplacementBool = showDeplacement && Boolean(d.deplacement_visite || a.deplacement_visite || a.deplacementVisite === 'Oui');
       stepHtml = `
         <h3>2. Détails de l'annonce</h3>
         <div class="form-row">
@@ -3709,12 +3723,17 @@ const App = {
             </select>
           </div>
         </div>
-        <div class="form-row">
+        ${hideEtatEchange ? (showDeplacement ? `<div class="form-row">
+          <label class="checkbox-row post-delivery-check">
+            <input type="checkbox" id="fldDeplacementVisite" ${deplacementBool?'checked':''} onchange="App.setDraftDeplacement(this.checked)">
+            <span>🚗 <b>Déplacement / Visite possible</b></span>
+          </label>
+        </div>` : '') : `<div class="form-row">
           <label class="checkbox-row post-delivery-check">
             <input type="checkbox" id="fldLivraisonDispo" ${livraisonBool?'checked':''} onchange="App.setDraftLivraison(this.checked)">
             <span>🚚 <b>Livraison disponible</b></span>
           </label>
-        </div>
+        </div>`}
         ${this.renderDynamicFieldsHtml(d)}
       `;
     } else if(d.step===3){
@@ -3764,9 +3783,12 @@ const App = {
       `;
     } else if(d.step===5){
       const cat = this.catById(d.category), sub = this.subById(d.category, d.subcategory);
+      const hideProdSummary = this.shouldHideEtatAndEchange(d.category);
+      const showDepSummary = this.shouldShowDeplacementVisite(d.category);
       const summaryMeta = [
-        d.etat ? 'État : ' + d.etat : '',
-        d.livraison_disponible ? '🚚 Livraison disponible' : '',
+        (!hideProdSummary && d.etat) ? 'État : ' + d.etat : '',
+        (!hideProdSummary && d.livraison_disponible) ? '🚚 Livraison disponible' : '',
+        (showDepSummary && d.deplacement_visite) ? '🚗 Déplacement / Visite possible' : '',
         d.whatsapp ? 'WhatsApp : ' + d.whatsapp : '',
         d.couleur ? 'Couleur : ' + d.couleur : '',
         d.matiere ? 'Matière : ' + d.matiere : '',
@@ -3928,14 +3950,18 @@ const App = {
   },
   preserveGeneralAttrs(oldAttrs){
     const keep = {};
-    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','whatsapp','couleur','matiere','marque','genre'].forEach(k=>{
+    ['prixNegociable','echangePossible','etat','etatBien','typeAnnonceur','livraison_disponible','livraisonDisponible','deplacement_visite','deplacementVisite','whatsapp','couleur','matiere','marque','genre'].forEach(k=>{
       if(oldAttrs && oldAttrs[k] !== undefined && oldAttrs[k] !== '') keep[k] = oldAttrs[k];
     });
     return keep;
   },
   NO_ETAT_ECHANGE_CATEGORIES: ['animaux','hotels-restaurants','emploi','services','immobilier','finance-assurance'],
+  DEPLACEMENT_VISITE_CATEGORIES: ['services','immobilier','hotels-restaurants','finance-assurance'],
   shouldHideEtatAndEchange(categoryId){
     return this.NO_ETAT_ECHANGE_CATEGORIES.includes(String(categoryId || '').toLowerCase());
+  },
+  shouldShowDeplacementVisite(categoryId){
+    return this.DEPLACEMENT_VISITE_CATEGORIES.includes(String(categoryId || '').toLowerCase());
   },
   pickCategory(id){
     const d=this.state.postDraft;
@@ -3944,9 +3970,17 @@ const App = {
     d.attrs=this.preserveGeneralAttrs(d.attrs);
     if(this.shouldHideEtatAndEchange(id)){
       d.etat = '';
+      d.livraison_disponible = false;
       delete d.attrs.etat;
       delete d.attrs.etatBien;
       delete d.attrs.echangePossible;
+      delete d.attrs.livraison_disponible;
+      delete d.attrs.livraisonDisponible;
+    }
+    if(!this.shouldShowDeplacementVisite(id)){
+      d.deplacement_visite = false;
+      delete d.attrs.deplacement_visite;
+      delete d.attrs.deplacementVisite;
     }
     this.renderPostForm();
   },
@@ -3966,6 +4000,14 @@ const App = {
     d.livraison_disponible = flag;
     d.attrs.livraison_disponible = flag;
     d.attrs.livraisonDisponible = flag ? 'Oui' : 'Non';
+  },
+  setDraftDeplacement(checked){
+    const d = this.state.postDraft;
+    if(!d.attrs) d.attrs = {};
+    const flag = Boolean(checked);
+    d.deplacement_visite = flag;
+    d.attrs.deplacement_visite = flag;
+    d.attrs.deplacementVisite = flag ? 'Oui' : 'Non';
   },
   toggleAttrFlag(name, inputEl){
     if(!this.state.postDraft.attrs) this.state.postDraft.attrs={};
@@ -4048,12 +4090,14 @@ const App = {
         d.price = d.gratuit ? 0 : document.getElementById('fldPrice').value;
         const etatEl = document.getElementById('fldEtat');
         const livEl = document.getElementById('fldLivraisonDispo');
+        const depEl = document.getElementById('fldDeplacementVisite');
         const couleurEl = document.getElementById('fldCouleur');
         const matiereEl = document.getElementById('fldMatiere');
         const marqueEl = document.getElementById('fldMarque');
         const genreEl = document.getElementById('fldGenre');
         if(etatEl) this.setDraftEtat(etatEl.value);
         if(livEl) this.setDraftLivraison(livEl.checked);
+        if(depEl) this.setDraftDeplacement(depEl.checked);
         if(couleurEl) this.setDraftModeField('couleur', couleurEl.value.trim());
         if(matiereEl) this.setDraftModeField('matiere', matiereEl.value.trim());
         if(marqueEl) this.setDraftModeField('marque', marqueEl.value.trim());
@@ -4466,8 +4510,10 @@ const App = {
           }
         });
         const hideEtatEchange = this.shouldHideEtatAndEchange(d.category);
-        const cleanEtat = hideEtatEchange ? '' : String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim();
-        const cleanLivraison = Boolean(d.livraison_disponible || rawAttrs.livraison_disponible || rawAttrs.livraisonDisponible === 'Oui');
+        const showDeplacement = this.shouldShowDeplacementVisite(d.category);
+        const cleanEtat = hideEtatEchange ? null : (String(d.etat || rawAttrs.etat || rawAttrs.etatBien || '').trim() || null);
+        const cleanLivraison = hideEtatEchange ? false : Boolean(d.livraison_disponible || rawAttrs.livraison_disponible || rawAttrs.livraisonDisponible === 'Oui');
+        const cleanDeplacement = showDeplacement ? Boolean(d.deplacement_visite || rawAttrs.deplacement_visite || rawAttrs.deplacementVisite === 'Oui') : false;
         const cleanWhatsapp = String(d.whatsapp || rawAttrs.whatsapp || '').trim();
         const isModeAcc = this.isModeOrAccessoiresCategory(d.category, d.subcategory);
         const cleanCouleur = isModeAcc ? String(d.couleur || rawAttrs.couleur || '').trim() : String(rawAttrs.couleur || '').trim();
@@ -4482,12 +4528,21 @@ const App = {
           delete cleanAttrs.etat;
           delete cleanAttrs.etatBien;
           delete cleanAttrs.echangePossible;
+          delete cleanAttrs.livraison_disponible;
+          delete cleanAttrs.livraisonDisponible;
         } else {
-          cleanAttrs.etat = cleanEtat;
-          cleanAttrs.etatBien = cleanEtat;
+          cleanAttrs.etat = cleanEtat || '';
+          cleanAttrs.etatBien = cleanEtat || '';
+          cleanAttrs.livraison_disponible = cleanLivraison;
+          cleanAttrs.livraisonDisponible = cleanLivraison ? 'Oui' : 'Non';
         }
-        cleanAttrs.livraison_disponible = cleanLivraison;
-        cleanAttrs.livraisonDisponible = cleanLivraison ? 'Oui' : 'Non';
+        if(showDeplacement && cleanDeplacement){
+          cleanAttrs.deplacement_visite = true;
+          cleanAttrs.deplacementVisite = 'Oui';
+        } else {
+          delete cleanAttrs.deplacement_visite;
+          delete cleanAttrs.deplacementVisite;
+        }
         if(cleanWhatsapp) cleanAttrs.whatsapp = cleanWhatsapp;
         else delete cleanAttrs.whatsapp;
         if(cleanCouleur) cleanAttrs.couleur = cleanCouleur;
