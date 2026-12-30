@@ -2727,13 +2727,13 @@ const App = {
             ${this.adWarningHTML(true)}
             <div class="action-row">
               ${waHref ? `<a class="whatsapp-contact-btn" href="${this.escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">${this.ICONS.wa} Contacter sur WhatsApp</a>` : ''}
-              <button class="phone-reveal" id="phoneBtn" onclick="App.revealPhone('${ad.id}')">📞 Afficher le numéro</button>
-              <button class="chat-btn" onclick="App.startChatWithAd('${ad.id}')">💬 Contacter par message</button>
-              <button class="btn-secondary" onclick="App.toggleFavorite('${ad.id}', true)">${fav?'♥ Retirer des favoris':'♡ Ajouter aux favoris'}</button>
-              <button class="btn-secondary" onclick="App.shareAd('${ad.id}')">↗ Partager cette annonce</button>
-              <button class="btn-secondary" onclick="App.go('vitrine','${seller.id}')">🏬 Voir la vitrine du vendeur</button>
+              <button class="report-link" style="margin:2px 0 4px;" onclick="App.openReportModal('${this.escapeHtml(ad.id)}')">🚩 Signaler cette annonce</button>
+              <button class="phone-reveal" id="phoneBtn" onclick="App.revealPhone('${this.escapeHtml(ad.id)}')">📞 Afficher le numéro</button>
+              <button class="chat-btn" onclick="App.startChatWithAd('${this.escapeHtml(ad.id)}')">💬 Contacter par message</button>
+              <button class="btn-secondary" onclick="App.toggleFavorite('${this.escapeHtml(ad.id)}', true)">${fav?'♥ Retirer des favoris':'♡ Ajouter aux favoris'}</button>
+              <button class="btn-secondary" onclick="App.shareAd('${this.escapeHtml(ad.id)}')">↗ Partager cette annonce</button>
+              <button class="btn-secondary" onclick="App.go('vitrine','${this.escapeHtml(seller.id)}')">🏬 Voir la vitrine du vendeur</button>
             </div>
-            <button class="report-link" onclick="App.openReportModal('${ad.id}')">🚩 Signaler cette annonce</button>
           </div>
           ${seller && seller.type==='pro' ? `<div class="seller-card"><h4 style="margin:0 0 6px;font-size:13.5px;">À propos de la boutique</h4><p style="font-size:12.5px;color:var(--text-muted);margin:0;">${seller.shopDesc||''}</p></div>` : ''}
           ${this.creditEligible(ad) ? this.creditSimHTML(ad) : ''}
@@ -3022,73 +3022,148 @@ const App = {
 
   /* ---------- SIGNALEMENT ---------- */
   openReportModal(adId){
+    const safeId = this.escapeHtml(adId);
     this.openModal(`
       <button class="modal-close" onclick="App.closeModal()">✕</button>
-      <h3>Signaler cette annonce</h3>
+      <h3>🚩 Signaler cette annonce</h3>
       <p class="sub">Aidez-nous à garder Airbubess sûr pour tous.</p>
       <div class="report-reasons">
-        <label><input type="radio" name="reportReason" value="Arnaque suspectée" checked> Arnaque suspectée</label>
-        <label><input type="radio" name="reportReason" value="Contenu inapproprié"> Contenu inapproprié</label>
+        <label><input type="radio" name="reportReason" value="Arnaque / Fraude" checked> Arnaque / Fraude</label>
+        <label><input type="radio" name="reportReason" value="Contenu interdit"> Contenu interdit</label>
         <label><input type="radio" name="reportReason" value="Annonce en double"> Annonce en double</label>
-        <label><input type="radio" name="reportReason" value="Prix suspect"> Prix anormalement suspect</label>
+        <label><input type="radio" name="reportReason" value="Produit déjà vendu"> Produit déjà vendu</label>
         <label><input type="radio" name="reportReason" value="Autre"> Autre</label>
       </div>
       <div class="form-row" style="margin-top:12px;">
-        <textarea id="reportMsg" placeholder="Précisez le problème (optionnel)"></textarea>
+        <textarea id="reportMsg" placeholder="Commentaire / précisions (optionnel)"></textarea>
       </div>
-      <button class="btn-primary" style="width:100%;" onclick="App.submitReport('${adId}')">Envoyer le signalement</button>
+      <button class="btn-primary" id="btnSubmitReport" style="width:100%;" onclick="App.submitReport('${safeId}')">Envoyer le signalement</button>
     `);
   },
   async submitReport(adId){
-    const reason = document.querySelector('input[name="reportReason"]:checked').value;
-    const message = document.getElementById('reportMsg').value;
-    const localRep = { id:this.uid('rep'), adId, reason, message, reporterName: this.state.currentUser?this.state.currentUser.name:'Utilisateur anonyme', createdAt:Date.now(), resolved:false };
+    const reasonEl = document.querySelector('input[name="reportReason"]:checked');
+    const reason = String((reasonEl && reasonEl.value) || 'Autre').slice(0, 160);
+    const details = String((document.getElementById('reportMsg') && document.getElementById('reportMsg').value) || '').trim().slice(0, 1500);
+    const btn = document.getElementById('btnSubmitReport');
+    if(btn){ btn.disabled = true; btn.textContent = '⏳ Envoi en cours...'; }
+    const localRep = {
+      id: this.uid('rep'),
+      adId,
+      reason,
+      message: details,
+      details,
+      reporterName: this.state.currentUser ? this.state.currentUser.name : 'Utilisateur anonyme',
+      createdAt: Date.now(),
+      resolved: false,
+      source: 'local'
+    };
+    let saved = false;
     if(this.isDirectSupabaseReady()){
       try{
-        const repRow = {
-          id: this.sbGenId('rep'),
-          ad_id: adId,
-          reporter_id: this.state.currentUser?.id || null,
-          reporter_name: this.state.currentUser ? this.state.currentUser.name : 'Utilisateur anonyme',
-          reason: String(reason || 'Autre').slice(0, 160),
-          message: String(message || '').slice(0, 1500),
-          resolved: false
-        };
-        const res = await this.sbRestFetch('/reports', {
+        // Enregistrement prioritaire dans public.ad_reports (ad_id, reason, details)
+        const adRepRes = await this.sbRestFetch('/ad_reports', {
           method:'POST',
           headers:{ 'Prefer':'return=representation' },
-          body: JSON.stringify(repRow)
+          body: JSON.stringify({
+            ad_id: adId,
+            reason,
+            details
+          })
         });
-        if(res.ok && Array.isArray(res.data) && res.data[0]){
+        if(adRepRes.ok){
+          const row = Array.isArray(adRepRes.data) && adRepRes.data[0] ? adRepRes.data[0] : null;
           this.state.reports.unshift({
-            id: res.data[0].id,
-            adId: res.data[0].ad_id,
-            reason: res.data[0].reason,
-            message: res.data[0].message,
-            reporterName: res.data[0].reporter_name,
-            createdAt: res.data[0].created_at ? new Date(res.data[0].created_at).getTime() : Date.now(),
-            resolved: Boolean(res.data[0].resolved)
+            id: (row && row.id) || localRep.id,
+            adId,
+            reason,
+            message: details,
+            details,
+            reporterName: localRep.reporterName,
+            createdAt: row && row.created_at ? new Date(row.created_at).getTime() : Date.now(),
+            resolved: false,
+            source: 'ad_reports'
           });
+          saved = true;
         } else {
-          this.state.reports.push(localRep);
+          // Repli sur la table public.reports si ad_reports n'existe pas encore
+          const repRow = {
+            id: this.sbGenId('rep'),
+            ad_id: adId,
+            reporter_id: this.state.currentUser?.id || null,
+            reporter_name: localRep.reporterName,
+            reason,
+            message: details,
+            resolved: false
+          };
+          const res = await this.sbRestFetch('/reports', {
+            method:'POST',
+            headers:{ 'Prefer':'return=representation' },
+            body: JSON.stringify(repRow)
+          });
+          if(res.ok && Array.isArray(res.data) && res.data[0]){
+            this.state.reports.unshift({
+              id: res.data[0].id,
+              adId: res.data[0].ad_id,
+              reason: res.data[0].reason,
+              message: res.data[0].message,
+              details: res.data[0].message,
+              reporterName: res.data[0].reporter_name,
+              createdAt: res.data[0].created_at ? new Date(res.data[0].created_at).getTime() : Date.now(),
+              resolved: Boolean(res.data[0].resolved),
+              source: 'reports'
+            });
+            saved = true;
+          }
         }
-      }catch(e){
-        this.state.reports.push(localRep);
-      }
+      }catch(e){}
     } else if(this.state.supabaseEnabled){
       try{
-        const r = await fetch('/api/reports', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ adId, reason, message }) });
+        const r = await fetch('/api/reports', { method:'POST', headers: this.authHeaders(false), body: JSON.stringify({ adId, reason, message: details, details }) });
         const d = await r.json().catch(()=>null);
-        if(d && d.ok && d.report) this.state.reports.unshift(d.report);
-        else this.state.reports.push(localRep);
-      }catch(e){
-        this.state.reports.push(localRep);
-      }
-    } else {
-      this.state.reports.push(localRep);
+        if(d && d.ok && d.report){ this.state.reports.unshift(d.report); saved = true; }
+      }catch(e){}
     }
+    if(!saved) this.state.reports.unshift(localRep);
     this.closeModal();
-    this.toast("Signalement envoyé, merci ! Notre équipe va l'examiner. 🙏");
+    this.toast("✅ Signalement envoyé, merci ! Notre équipe va l'examiner.");
+  },
+  async loadAdminAdReports(){
+    if(!this.isDirectSupabaseReady() || !this.state.adminToken) return;
+    try{
+      let rows = null;
+      const rpcRes = await this.sbRpc('admin_list_ad_reports', { p_token: this.state.adminToken });
+      if(rpcRes.ok && rpcRes.data && rpcRes.data.ok && Array.isArray(rpcRes.data.reports)){
+        rows = rpcRes.data.reports;
+      } else {
+        const restRes = await this.sbRestFetch('/ad_reports?select=id,ad_id,reason,details,resolved,created_at&resolved=eq.false&order=created_at.desc&limit=200', { method:'GET' }, Boolean(this.state.userToken));
+        if(restRes.ok && Array.isArray(restRes.data)) rows = restRes.data;
+      }
+      if(Array.isArray(rows)){
+        const existingIds = new Set(this.state.reports.map(x => String(x.id)));
+        const mapped = rows.map(r => ({
+          id: r.id,
+          adId: r.ad_id,
+          reason: r.reason || 'Autre',
+          message: r.details || '',
+          details: r.details || '',
+          reporterName: 'Visiteur',
+          createdAt: r.created_at ? new Date(r.created_at).getTime() : Date.now(),
+          resolved: Boolean(r.resolved),
+          source: 'ad_reports'
+        }));
+        const nonAdReports = this.state.reports.filter(x => x.source !== 'ad_reports' && !existingIds.has('dup'));
+        // Merge without duplicating ids
+        const seen = new Set();
+        const merged = [];
+        [...mapped, ...nonAdReports].forEach(item => {
+          const k = String(item.source || 'reports') + ':' + String(item.id);
+          if(seen.has(k)) return;
+          seen.add(k);
+          merged.push(item);
+        });
+        this.state.reports = merged.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      }
+    }catch(_){}
   },
 
   /* ---------- AUTHENTIFICATION / OTP SIMULÉ ---------- */
@@ -4508,6 +4583,76 @@ const App = {
       }
     }
   },
+  AD_PUBLISH_TIMES_KEY: 'airbubess_ad_publish_times_v1',
+  AD_RATE_LIMIT_MAX: 3,
+  AD_RATE_LIMIT_WINDOW_MS: 15 * 60 * 1000,
+  getRecentPublishTimestamps(){
+    try{
+      const raw = localStorage.getItem(this.AD_PUBLISH_TIMES_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      if(!Array.isArray(arr)) return [];
+      const cutoff = Date.now() - this.AD_RATE_LIMIT_WINDOW_MS;
+      return arr.map(Number).filter(ts => Number.isFinite(ts) && ts >= cutoff);
+    }catch(_){ return []; }
+  },
+  recordAdPublishTimestamp(){
+    try{
+      const recent = this.getRecentPublishTimestamps();
+      recent.push(Date.now());
+      localStorage.setItem(this.AD_PUBLISH_TIMES_KEY, JSON.stringify(recent));
+    }catch(_){}
+  },
+  normalizeCheckText(txt){
+    return String(txt || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+  checkForbiddenAdContent(title, description){
+    const normalized = this.normalizeCheckText(`${title || ''} ${description || ''}`);
+    const rules = [
+      { label: 'prêt sans justificatif', re: /prets?\s+sans\s+justificatifs?/ },
+      { label: 'faux billets', re: /faux\s+billets?/ },
+      { label: 'contenu adulte', re: /contenu\s+adulte/ },
+      { label: 'escort / contenu adulte', re: /\b(escort|pornograph|xxx)\b/ },
+      { label: 'arme', re: /\barmes?\b/ },
+      { label: 'drogue', re: /\bdrogues?\b/ }
+    ];
+    for(const r of rules){
+      if(r.re.test(normalized)) return r.label;
+    }
+    return null;
+  },
+  normalizePhoneDigits(raw){
+    return String(raw || '').replace(/\D+/g, '').replace(/^00/, '');
+  },
+  async checkDuplicateAdInSupabase(title, whatsapp){
+    const cleanTitle = String(title || '').trim();
+    const waDigits = this.normalizePhoneDigits(whatsapp);
+    if(!cleanTitle || !waDigits || !this.isDirectSupabaseReady()) return null;
+    try{
+      const safeLike = encodeURIComponent(cleanTitle.replace(/[%_*]/g, ''));
+      const res = await this.sbRestFetch(`/ads?select=id,title,status,whatsapp,attrs&title=ilike.${safeLike}&status=in.(Validee,En_attente)&limit=10`, { method:'GET' }, Boolean(this.state.userToken));
+      if(!res.ok || !Array.isArray(res.data)){
+        const fallback = await this.sbRestFetch(`/ads?select=id,title,status,attrs&title=ilike.${safeLike}&status=in.(Validee,En_attente)&limit=10`, { method:'GET' }, Boolean(this.state.userToken));
+        if(!fallback.ok || !Array.isArray(fallback.data)) return null;
+        return fallback.data.find(row => {
+          const sameTitle = this.normalizeCheckText(row.title) === this.normalizeCheckText(cleanTitle);
+          const rowWa = this.normalizePhoneDigits((row.attrs && row.attrs.whatsapp) || '');
+          return sameTitle && rowWa && rowWa === waDigits;
+        }) || null;
+      }
+      return res.data.find(row => {
+        const sameTitle = this.normalizeCheckText(row.title) === this.normalizeCheckText(cleanTitle);
+        const rowWa = this.normalizePhoneDigits(row.whatsapp || (row.attrs && row.attrs.whatsapp) || '');
+        return sameTitle && rowWa && rowWa === waDigits;
+      }) || null;
+    }catch(_){
+      return null;
+    }
+  },
   async moderateAdWithAI(payload){
     const apiKey = this.getGeminiApiKey();
     if(!apiKey){
@@ -4740,9 +4885,36 @@ const App = {
               this.toast('⛔ Profil vendeur introuvable dans Supabase.');
               return;
             }
-            setPublishing(true, '⏳ Vérification automatique...');
-            const moderation = await this.moderateAdWithAI(payload);
-            const targetStatus = moderation.status === 'Validee' ? 'Validee' : 'En_attente';
+            // 1. Protection anti-spam : max 3 annonces en moins de 15 minutes (localStorage)
+            const recentPubs = this.getRecentPublishTimestamps();
+            if(recentPubs.length >= this.AD_RATE_LIMIT_MAX){
+              const msgRate = 'Par sécurité, veuillez patienter quelques minutes avant de publier une nouvelle annonce.';
+              this.setPostAdError('⏳ Publication temporairement limitée', msgRate, 'Limite atteinte : maximum 3 annonces toutes les 15 minutes.');
+              this.toast(msgRate);
+              return;
+            }
+
+            // 2. Filtre de mots interdits (titre + description)
+            const bannedMatch = this.checkForbiddenAdContent(payload.title, payload.description);
+            if(bannedMatch){
+              const msgBan = `Votre annonce contient un terme interdit ou frauduleux (« ${bannedMatch} ») et ne peut pas être publiée.`;
+              this.setPostAdError('⛔ Contenu interdit détecté', msgBan, 'Modifiez le titre ou la description pour respecter les règles de la plateforme.');
+              this.toast('⛔ Annonce bloquée : contenu interdit détecté.');
+              return;
+            }
+
+            // 3. Anti-doublon rapide : même titre exact + même numéro WhatsApp sur une annonce active
+            setPublishing(true, '⏳ Vérification anti-doublon...');
+            const dupAd = await this.checkDuplicateAdInSupabase(payload.title, payload.whatsapp);
+            if(dupAd){
+              const msgDup = 'Une annonce active avec exactement le même titre et le même numéro WhatsApp existe déjà.';
+              this.setPostAdError('⛔ Annonce en double détectée', msgDup, 'Modifiez le titre ou supprimez votre annonce précédente avant de republier.');
+              this.toast('⛔ Annonce en double détectée.');
+              return;
+            }
+
+            // Publication immédiate : status 'Validee' par défaut après passage des contrôles anti-spam
+            const targetStatus = 'Validee';
 
             const newAdId = this.sbGenId('ad');
             const hasInlineImages = Array.isArray(payload.photos) && payload.photos.some(p => typeof p === 'string' && p.startsWith('data:image/') && !p.startsWith('data:image/svg+xml'));
@@ -4824,14 +4996,13 @@ const App = {
 
             if(res.ok && Array.isArray(res.data) && res.data[0]){
               this.clearPostAdError();
+              this.recordAdPublishTimestamp();
               const savedAd = this.sbMapAd(res.data[0]);
               this.state.ads.unshift(savedAd);
               this.state.postDraft = null;
               if(savedAd.status === 'Validee'){
                 this.checkSearchAlerts(true);
-                this.toast('🎉 Annonce vérifiée et publiée immédiatement en ligne !');
-              } else if(moderation && moderation.apiError){
-                this.toast(`Annonce enregistrée en attente — Erreur API Gemini : ${moderation.apiError}`);
+                this.toast('🎉 Annonce publiée immédiatement en ligne !');
               } else {
                 this.toast('🎉 Votre annonce a été enregistrée dans Supabase et est en attente de modération.');
               }
@@ -5712,6 +5883,14 @@ const App = {
     } else if(tab==='messages'){
       content = this.messagesManagementHTML();
     } else if(tab==='signalements'){
+      if(this.isDirectSupabaseReady() && !this._adReportsLoading && !this._adReportsLoadedAt){
+        this._adReportsLoading = true;
+        this.loadAdminAdReports().finally(()=>{
+          this._adReportsLoading = false;
+          this._adReportsLoadedAt = Date.now();
+          if((this.state.adminTab || '') === 'signalements') this.renderAdmin('signalements');
+        });
+      }
       content = this.reportsManagementHTML(reports);
     } else if(tab==='bannieres'){
       content = this.adminBannersHTML();
@@ -6137,20 +6316,39 @@ const App = {
   },
   reportsManagementHTML(reports){
     return `
-      <h3 style="margin-top:0;">Signalements à traiter (${reports.length})</h3>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <h3 style="margin:0;">Signalements à traiter (${reports.length})</h3>
+        <button class="btn-secondary" style="font-size:12.5px;padding:6px 12px;" onclick="App._adReportsLoadedAt=0;App.renderAdmin('signalements');">🔄 Actualiser</button>
+      </div>
       ${reports.length ? reports.map(r=>{
         const ad = this.state.ads.find(a=>a.id===r.adId);
+        const comment = r.details || r.message || '';
+        const safeAdId = this.escapeHtml(r.adId || '');
+        const safeRepId = this.escapeHtml(r.id || '');
         return `<div class="report-item">
-          <b>${ad?this.escapeHtml(ad.title):'(annonce supprimée)'}</b> — motif : <b>${this.escapeHtml(r.reason)}</b><br>
-          <span style="color:var(--text-muted);">${this.escapeHtml(r.message||'—')} · signalé par ${this.escapeHtml(r.reporterName)}</span>
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div>
+              <b>${ad ? `<a style="color:var(--secondary);cursor:pointer;text-decoration:underline;" onclick="App.go('ad','${safeAdId}')">${this.escapeHtml(ad.title)}</a>` : `(annonce #${safeAdId || 'supprimée'})`}</b>
+              <span style="display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:#FEE2E2;color:#991B1B;font-size:11.5px;font-weight:700;">🚩 ${this.escapeHtml(r.reason || 'Autre')}</span>
+            </div>
+            <span style="font-size:11.5px;color:var(--text-muted);">${r.createdAt ? this.timeAgo(r.createdAt) : ''}</span>
+          </div>
+          ${comment ? `<p style="margin:6px 0 4px;color:var(--text);font-size:13px;">${this.escapeHtml(comment)}</p>` : ''}
           <div class="mod-actions" style="margin-top:8px;">
-            ${ad?`<button onclick="App.go('ad','${ad.id}')">Voir l'annonce</button>`:''}
-            ${ad?`<button class="reject" onclick="App.moderateAd('${ad.id}','Refusee','Signalement confirmé par la modération'); App.resolveReport('${r.id}')">Refuser l'annonce</button>`:''}
-            <button class="approve" onclick="App.resolveReport('${r.id}')">Ignorer le signalement</button>
+            ${r.adId ? `<button onclick="App.go('ad','${safeAdId}')">👁️ Voir l'annonce</button>` : ''}
+            ${ad ? `<button class="reject" onclick="App.adminDeleteReportedAd('${safeAdId}','${safeRepId}')">🗑️ Supprimer l'annonce</button>` : ''}
+            <button class="approve" onclick="App.resolveReport('${safeRepId}')">Ignorer le signalement</button>
           </div>
         </div>`;
       }).join('') : `<p style="color:var(--text-muted);font-size:13.5px;">Aucun signalement en attente. ✅</p>`}
     `;
+  },
+  async adminDeleteReportedAd(adId, reportId){
+    await this.adminDeleteAd(adId);
+    const stillExists = this.state.ads.some(a => a.id === adId);
+    if(!stillExists && reportId){
+      await this.resolveReport(reportId, true);
+    }
   },
   async saveAdminSiteParams(){
     const logoName = (document.getElementById('admSiteName')?.value || 'Airbubess').trim();
@@ -6308,8 +6506,8 @@ const App = {
     ad.badges = nextBadges;
     this.renderAdmin(this.state.adminTab || 'annonces');
   },
-  async resolveReport(reportId){
-    const r = this.state.reports.find(x=>x.id===reportId);
+  async resolveReport(reportId, silent = false){
+    const r = this.state.reports.find(x=>String(x.id)===String(reportId));
     if(this.isDirectSupabaseReady()){
       if(!this.state.adminToken){
         this.state.adminAuthed = false;
@@ -6318,19 +6516,38 @@ const App = {
         return;
       }
       try{
-        const res = await this.sbRpc('admin_resolve_report', {
-          p_token: this.state.adminToken,
-          p_report_id: reportId,
-          p_resolved: true
-        });
-        if(!res.ok || !res.data?.ok){
-          if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Traitement du signalement impossible');
-          return;
+        if(r && r.source === 'ad_reports'){
+          const rpcRes = await this.sbRpc('admin_resolve_ad_report', {
+            p_token: this.state.adminToken,
+            p_report_id: reportId,
+            p_resolved: true
+          });
+          if(!rpcRes.ok || !rpcRes.data?.ok){
+            const delRes = await this.sbRestFetch('/ad_reports?id=eq.' + encodeURIComponent(reportId), { method:'DELETE' }, Boolean(this.state.userToken));
+            if(!delRes.ok && !silent){
+              if(!this.handleAdminRpcUnauthorized(rpcRes)) this.adminRpcErrorToast(rpcRes, 'Traitement du signalement impossible');
+              return;
+            }
+          }
+        } else {
+          const res = await this.sbRpc('admin_resolve_report', {
+            p_token: this.state.adminToken,
+            p_report_id: reportId,
+            p_resolved: true
+          });
+          if(!res.ok || !res.data?.ok){
+            if(!silent){
+              if(!this.handleAdminRpcUnauthorized(res)) this.adminRpcErrorToast(res, 'Traitement du signalement impossible');
+              return;
+            }
+          }
         }
-      }catch(e){ this.toast('Erreur réseau — réessayez.'); return; }
+      }catch(e){
+        if(!silent){ this.toast('Erreur réseau — réessayez.'); return; }
+      }
     }
     if(r) r.resolved = true;
-    this.toast('Signalement traité.');
+    if(!silent) this.toast('Signalement ignoré.');
     this.renderAdmin(this.state.adminTab || 'signalements');
   },
   async toggleUserBlock(userId){
