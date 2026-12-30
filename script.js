@@ -1604,9 +1604,12 @@ const App = {
     const hash = (location.hash.replace('#','') || 'home').replace(/^\//,'');
     const [view, param] = hash.split(':');
     window.scrollTo(0,0);
-    // La zone bannières partenaires (2 carrés + carrousel défilant) n'est affichée que sur l'accueil
+    // La zone bannières partenaires et le bloc SEO d'accueil ne sont affichés que sur l'accueil
+    const isHomeView = (!view || view==='home' || !['listings','ad','post','account','favoris','chat','vitrine','moderation','admin','pro-info','report-info','info'].includes(view));
     const zone = document.getElementById('bannerZone');
     if(zone) zone.style.display = (view==='home') ? '' : 'none';
+    const seoBlock = document.getElementById('seoHomeBlock');
+    if(seoBlock) seoBlock.classList.toggle('hidden', !isHomeView);
     switch(view){
       case 'home': this.renderHome(); break;
       case 'listings': this.renderListings(); break;
@@ -2395,10 +2398,18 @@ const App = {
       this.refreshPublicAds(false);
       this.refreshAppConfig(false);
     }
-    const validAds = this.state.ads.filter(a=>this.isPublicAd(a));
+    const seenIds = new Set();
+    const validAds = this.state.ads.filter(a=>{
+      if(!this.isPublicAd(a)) return false;
+      const key = String(a.id);
+      if(seenIds.has(key)) return false;
+      seenIds.add(key);
+      return true;
+    });
     const showSkeleton = Boolean(this.state.adsLoading && !validAds.length);
-    const premium = showSkeleton ? [] : validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
-    const recent = showSkeleton ? [] : [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
+    const premium = showSkeleton ? [] : validAds.filter(a=>Array.isArray(a.badges) && a.badges.includes('premium')).slice(0,4);
+    const premiumIds = new Set(premium.map(a=>String(a.id)));
+    const recent = showSkeleton ? [] : [...validAds].filter(a=>!premiumIds.has(String(a.id))).sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
 
     this.renderPartnerBanners();
 

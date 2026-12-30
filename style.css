@@ -1737,6 +1737,37 @@ body.ai-open .toast-wrap{bottom:auto;top:96px;}
   line-height:1.5;
   margin:12px 0;
 }
+.seo-home-block{
+  margin:28px auto 14px;
+  padding:20px 22px;
+  background:var(--surface,#fff);
+  border:1px solid var(--border,#E5E7EB);
+  border-radius:12px;
+  color:var(--text-muted,#555);
+}
+.seo-home-block h2{
+  margin:0 0 8px;
+  font-size:15px;
+  font-weight:700;
+  color:var(--text,#1A1A1A);
+}
+.seo-home-block p{
+  margin:0;
+  font-size:13px;
+  line-height:1.65;
+  color:var(--text-muted,#555);
+}
+.seo-home-block.hidden{
+  display:none;
+}
+@media (max-width:640px){
+  .seo-home-block{
+    margin:20px 12px 10px;
+    padding:16px;
+  }
+  .seo-home-block h2{font-size:14px;}
+  .seo-home-block p{font-size:12.5px;}
+}
 
 
 
