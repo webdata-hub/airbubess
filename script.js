@@ -491,7 +491,10 @@ const App = {
     aiBusy: false,       // requête LLM en cours
     aiHistory: [],       // historique de conversation [{role, content}]
     aiGreeted: false,    // l'assistante a-t-elle déjà été ouverte par le visiteur ? (stoppe les clin d'œil)
-    aiWinkTimer: null    // intervalle de rappel du clin d'œil
+    aiWinkTimer: null,   // intervalle de rappel du clin d'œil
+    adsLoading: false,   // skeleton loader affiché lors de la 1ère visite (sans cache)
+    adsLoaded: false,    // au moins un jeu d'annonces (cache ou Supabase) est chargé
+    adsFromCache: false
   },
 
   /* ---------- INITIALISATION ---------- */
@@ -524,6 +527,17 @@ const App = {
         this.openAdminAccess();
       }
     });
+    const cachedAds = this.loadAdsFromCache();
+    if(cachedAds && cachedAds.length){
+      this.state.ads = cachedAds;
+      this.state.adsLoaded = true;
+      this.state.adsFromCache = true;
+      this.state.adsLoading = false;
+    } else if(this.isDirectSupabaseReady()){
+      this.state.ads = [];
+      this.state.adsLoading = true;
+      this.state.adsLoaded = false;
+    }
     const isRecoveryRedirect = this.checkAuthRecoveryCallback();
     if(!isRecoveryRedirect) this.route();
     this.loadSearchAlerts();
@@ -678,25 +692,120 @@ const App = {
       vitrineShares: Number(p.vitrine_shares || 0)
     };
   },
+  PUBLIC_ADS_CACHE_KEY: 'airbubess_public_ads_cache_v1',
+  PUBLIC_ADS_LIMIT: 24,
+  ADS_CARD_SELECT_FULL: 'id,title,price,gratuit,category,subcategory,region,ville,quartier,status,badges,photos,seller_id,created_at,etat,livraison_disponible',
+  ADS_CARD_SELECT_SAFE: 'id,title,price,gratuit,category,subcategory,region,ville,quartier,status,badges,photos,seller_id,created_at',
+  loadAdsFromCache(){
+    try{
+      const raw = localStorage.getItem(this.PUBLIC_ADS_CACHE_KEY);
+      if(!raw) return null;
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.ads) ? parsed.ads : null);
+      if(!list || !list.length) return null;
+      return list.slice(0, this.PUBLIC_ADS_LIMIT);
+    }catch(_){ return null; }
+  },
+  saveAdsToCache(ads){
+    if(!Array.isArray(ads)) return;
+    const toCompact = (list)=>list.slice(0, this.PUBLIC_ADS_LIMIT).map(a=>({
+      id: a.id,
+      title: a.title || '',
+      price: Number(a.price || 0),
+      gratuit: Boolean(a.gratuit),
+      category: a.category || '',
+      subcategory: a.subcategory || '',
+      region: a.region || '',
+      ville: a.ville || '',
+      quartier: a.quartier || '',
+      etat: a.etat || '',
+      livraison_disponible: Boolean(a.livraison_disponible),
+      status: a.status || 'Validee',
+      badges: Array.isArray(a.badges) ? a.badges : [],
+      photos: Array.isArray(a.photos) && a.photos.length ? [a.photos[0]] : [],
+      sellerId: a.sellerId || '',
+      views: Number(a.views || 0),
+      createdAt: Number(a.createdAt || Date.now()),
+      _partial: true
+    }));
+    const compact = toCompact(ads);
+    try{
+      localStorage.setItem(this.PUBLIC_ADS_CACHE_KEY, JSON.stringify({ ts: Date.now(), ads: compact }));
+    }catch(_){
+      try{
+        // Si le quota est atteint (images inline base64), ne garde que les 12 plus récentes sans base64 géant
+        const slim = compact.slice(0, 12).map(a=>({
+          ...a,
+          photos: a.photos.filter(p => typeof p === 'string' && (!p.startsWith('data:') || p.length < 180000))
+        }));
+        localStorage.setItem(this.PUBLIC_ADS_CACHE_KEY, JSON.stringify({ ts: Date.now(), ads: slim }));
+      }catch(__){}
+    }
+  },
+  async fetchPublicAdsLite(limit = 24, useUserToken = false){
+    const n = Math.max(1, Math.min(200, Number(limit) || this.PUBLIC_ADS_LIMIT));
+    const sel = this._adsCardSelectMode === 'safe' ? this.ADS_CARD_SELECT_SAFE : this.ADS_CARD_SELECT_FULL;
+    let res = await this.sbRestFetch(`/ads?select=${sel}&order=created_at.desc&limit=${n}`, { method:'GET' }, useUserToken);
+    if(!res.ok && res.status === 401 && useUserToken){
+      res = await this.sbRestFetch(`/ads?select=${sel}&order=created_at.desc&limit=${n}`, { method:'GET' }, false);
+    }
+    if(!res.ok && this._adsCardSelectMode !== 'safe' && (res.status === 400 || res.status === 404)){
+      const errTxt = JSON.stringify(res.data || {});
+      if(/42703|PGRST204|column|does not exist|etat|livraison_disponible/i.test(errTxt)){
+        this._adsCardSelectMode = 'safe';
+        res = await this.sbRestFetch(`/ads?select=${this.ADS_CARD_SELECT_SAFE}&order=created_at.desc&limit=${n}`, { method:'GET' }, useUserToken);
+      }
+    }
+    return res;
+  },
+  async fetchFullAdById(adId){
+    if(!adId || !this.isDirectSupabaseReady()) return null;
+    try{
+      const res = await this.sbRestFetch('/ads?id=eq.' + encodeURIComponent(adId) + '&select=*&limit=1', { method:'GET' }, Boolean(this.state.userToken));
+      if(res.ok && Array.isArray(res.data) && res.data[0]){
+        const mapped = this.sbMapAd(res.data[0]);
+        const idx = this.state.ads.findIndex(x=>x.id===adId);
+        if(idx !== -1) this.state.ads[idx] = mapped;
+        else this.state.ads.push(mapped);
+        return mapped;
+      }
+    }catch(_){}
+    return null;
+  },
+  adSkeletonGridHTML(count = 8){
+    return Array.from({ length: count }).map(()=>`
+      <div class="ad-skeleton-card" aria-hidden="true">
+        <div class="sk-thumb sk-shimmer"></div>
+        <div class="sk-body">
+          <div class="sk-line price sk-shimmer"></div>
+          <div class="sk-line title sk-shimmer"></div>
+          <div class="sk-line loc sk-shimmer"></div>
+        </div>
+      </div>`).join('');
+  },
   sbMapAd(a){
     let photos = [];
-    if(Array.isArray(a.photos)){
-      photos = a.photos;
-    } else if(typeof a.photos === 'string'){
+    const rawMedia = a.photos !== undefined ? a.photos : a.images;
+    if(Array.isArray(rawMedia)){
+      photos = rawMedia;
+    } else if(typeof rawMedia === 'string'){
       try{
-        const parsed = JSON.parse(a.photos);
+        const parsed = JSON.parse(rawMedia);
         if(Array.isArray(parsed)) photos = parsed;
       }catch(e){ photos = []; }
     }
     let badges = [];
     if(Array.isArray(a.badges)){
-      badges = a.badges;
+      badges = [...a.badges];
     } else if(typeof a.badges === 'string'){
       try{
         const parsedB = JSON.parse(a.badges);
         if(Array.isArray(parsedB)) badges = parsedB;
       }catch(e){ badges = []; }
     }
+    if(a.is_premium && !badges.includes('premium')) badges.push('premium');
+    if(a.is_pro && !badges.includes('pro')) badges.push('pro');
+    if(a.is_urgent && !badges.includes('urgent')) badges.push('urgent');
     const rawDetails = (a.details && typeof a.details === 'object' && !Array.isArray(a.details)) ? a.details : {};
     const rawAttrs = (a.attrs && typeof a.attrs === 'object' && !Array.isArray(a.attrs)) ? a.attrs : {};
     const attrs = { ...rawDetails, ...rawAttrs };
@@ -711,6 +820,7 @@ const App = {
     const matiere = String(a.matiere || attrs.matiere || '').trim();
     const marque = String(a.marque || attrs.marque || '').trim();
     const genre = String(a.genre || attrs.genre || '').trim();
+    const isPartial = (a.description === undefined && a.attrs === undefined && a.details === undefined);
     return {
       id: a.id,
       title: a.title || '',
@@ -732,15 +842,16 @@ const App = {
       details: attrs,
       photos,
       sellerId: a.seller_id,
-      status: a.status || 'En_attente',
+      status: a.status || 'Validee',
       refusalReason: a.refusal_reason || undefined,
       badges,
       views: Number(a.views || 0),
       attrs,
-      createdAt: a.created_at ? new Date(a.created_at).getTime() : Date.now()
+      createdAt: a.created_at ? new Date(a.created_at).getTime() : Date.now(),
+      _partial: isPartial
     };
   },
-  compressDataUrl(dataUrl, maxDim = 960, quality = 0.72){
+  compressDataUrl(dataUrl, maxDim = 1000, quality = 0.8, maxBytes = 200 * 1024){
     return new Promise(resolve=>{
       if(!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')){
         resolve(dataUrl);
@@ -750,26 +861,54 @@ const App = {
         resolve(dataUrl);
         return;
       }
+      const estimateBytes = (du)=>{
+        const comma = du.indexOf(',');
+        return comma === -1 ? du.length : Math.floor((du.length - comma - 1) * 0.75);
+      };
       const img = new Image();
       img.onload = ()=>{
         try{
-          let w = img.naturalWidth || img.width;
-          let h = img.naturalHeight || img.height;
-          if(!w || !h){ resolve(dataUrl); return; }
-          if(w > maxDim || h > maxDim){
-            if(w >= h){ h = Math.max(1, Math.round(h * maxDim / w)); w = maxDim; }
-            else { w = Math.max(1, Math.round(w * maxDim / h)); h = maxDim; }
+          let srcW = img.naturalWidth || img.width;
+          let srcH = img.naturalHeight || img.height;
+          if(!srcW || !srcH){ resolve(dataUrl); return; }
+          const targetDims = [maxDim, Math.min(maxDim, 840), Math.min(maxDim, 680)];
+          const qualities = [quality, Math.max(0.5, quality - 0.1), 0.62, 0.54, 0.46];
+          let bestOut = null;
+          let preferredMime = 'image/jpeg';
+          try{
+            const probe = document.createElement('canvas');
+            probe.width = 2; probe.height = 2;
+            if(probe.toDataURL('image/webp', 0.8).startsWith('data:image/webp')){
+              preferredMime = 'image/webp';
+            }
+          }catch(_){}
+
+          for(let di = 0; di < targetDims.length; di++){
+            const lim = targetDims[di];
+            let w = srcW, h = srcH;
+            if(w > lim || h > lim){
+              if(w >= h){ h = Math.max(1, Math.round(h * lim / w)); w = lim; }
+              else { w = Math.max(1, Math.round(w * lim / h)); h = lim; }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if(!ctx){ resolve(dataUrl); return; }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            for(let qi = 0; qi < qualities.length; qi++){
+              const q = qualities[qi];
+              const candidate = canvas.toDataURL(preferredMime, q);
+              if(!bestOut || candidate.length < bestOut.length) bestOut = candidate;
+              if(estimateBytes(candidate) <= maxBytes){
+                resolve(candidate);
+                return;
+              }
+            }
           }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if(!ctx){ resolve(dataUrl); return; }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-          const out = canvas.toDataURL('image/jpeg', quality);
-          resolve(out && out.length < dataUrl.length ? out : dataUrl);
+          resolve(bestOut && bestOut.length < dataUrl.length ? bestOut : dataUrl);
         }catch(e){
           resolve(dataUrl);
         }
@@ -778,13 +917,13 @@ const App = {
       img.src = dataUrl;
     });
   },
-  compressImageFile(file, maxDim = 960, quality = 0.72){
+  compressImageFile(file, maxDim = 1000, quality = 0.8, maxBytes = 200 * 1024){
     return new Promise(resolve=>{
       const reader = new FileReader();
       reader.onload = async e=>{
         const raw = e.target && e.target.result;
         if(!raw || typeof raw !== 'string'){ resolve(null); return; }
-        const compressed = await this.compressDataUrl(raw, maxDim, quality);
+        const compressed = await this.compressDataUrl(raw, maxDim, quality, maxBytes);
         resolve(compressed);
       };
       reader.onerror = ()=> resolve(null);
@@ -1240,13 +1379,22 @@ const App = {
       this.state.supabaseEnabled = true;
       try{
         const [adsRes, profRes, cfgMap] = await Promise.all([
-          this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false),
-          this.sbRestFetch('/public_profiles?select=*&limit=200', { method:'GET' }, false),
+          this.fetchPublicAdsLite(this.PUBLIC_ADS_LIMIT, false),
+          this.sbRestFetch('/public_profiles?select=id,name,phone,type,shop_desc,vitrine_pack_on,vitrine_shares&limit=100', { method:'GET' }, false),
           this.sbFetchAppConfig()
         ]);
         if(adsRes.ok && Array.isArray(adsRes.data)){
           this.state.ads = adsRes.data.map(a=>this.sbMapAd(a));
+          this.state.adsLoading = false;
+          this.state.adsLoaded = true;
+          this.state.adsFromCache = false;
+          this.saveAdsToCache(this.state.ads);
           this.checkSearchAlerts(true);
+        } else {
+          this.state.adsLoading = false;
+          if(!this.state.adsLoaded && !this.state.ads.length){
+            this.state.ads = JSON.parse(JSON.stringify(DEMO_ADS));
+          }
         }
         if(profRes.ok && Array.isArray(profRes.data)){
           this.state.users = profRes.data.map(p=>({
@@ -1289,7 +1437,13 @@ const App = {
         if(missing.length) await Promise.all(missing);
         this._publicAdsFetchedAt = Date.now();
         this.route();
-      }catch(e){ /* silencieux : conserve l'affichage par défaut */ }
+      }catch(e){
+        this.state.adsLoading = false;
+        if(!this.state.adsLoaded && !this.state.ads.length){
+          this.state.ads = JSON.parse(JSON.stringify(DEMO_ADS));
+          this.route();
+        }
+      }
       return;
     }
     try{
@@ -2018,7 +2172,7 @@ const App = {
   pubBannerMediaHTML(b, withTag){
     const title = this.escapeHtml(b.title || 'Partenaire Airbubess');
     const img = b.imageUrl
-      ? `<img class="pb-pub-img" src="${this.escapeHtml(b.imageUrl)}" alt="${title}" loading="lazy">`
+      ? `<img class="pb-pub-img" src="${this.escapeHtml(b.imageUrl)}" alt="${title}" loading="lazy" decoding="async">`
       : '';
     return `
       ${withTag ? '<span class="pb-tag">Sponsorisé</span>' : ''}
@@ -2158,9 +2312,10 @@ const App = {
     const statusTag = this.isAdExpired(ad)
       ? `<span class="status-tag">Archivée</span>`
       : (ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '');
+    const firstPhoto = (Array.isArray(ad.photos) && ad.photos[0]) ? ad.photos[0] : ph('Airbubess','200');
     return `<div class="ad-card" onclick="App.go('ad','${ad.id}')">
       <div class="thumb-wrap">
-        <img src="${ad.photos[0]}" alt="${this.escapeHtml(ad.title)}">
+        <img src="${firstPhoto}" alt="${this.escapeHtml(ad.title)}" loading="lazy" decoding="async">
         <div class="badges">${badgesHtml}</div>
         <button class="fav-btn ${fav?'active':''}" onclick="event.stopPropagation(); App.toggleFavorite('${ad.id}')">${fav?'♥':'♡'}</button>
         <button class="share-btn-card" title="Partager cette annonce" aria-label="Partager cette annonce" onclick="event.stopPropagation(); App.shareAd('${ad.id}')">${this.ICONS.share}</button>
@@ -2199,14 +2354,15 @@ const App = {
     if(!force && this._publicAdsFetchedAt && (now - this._publicAdsFetchedAt) < 10000) return;
     this._publicAdsRefreshing = true;
     try{
-      let res = await this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, Boolean(this.state.userToken));
-      if(!res.ok && res.status === 401 && this.state.userToken){
-        res = await this.sbRestFetch('/ads?select=*&order=created_at.desc&limit=200', { method:'GET' }, false);
-      }
+      const res = await this.fetchPublicAdsLite(this.PUBLIC_ADS_LIMIT, Boolean(this.state.userToken));
       if(res.ok && Array.isArray(res.data)){
         const prevSig = this.state.ads.map(a=>`${a.id}:${a.status}:${a.createdAt}:${(a.badges||[]).join(',')}`).join('|');
         this.state.ads = res.data.map(a=>this.sbMapAd(a));
+        this.state.adsLoading = false;
+        this.state.adsLoaded = true;
+        this.state.adsFromCache = false;
         this._publicAdsFetchedAt = Date.now();
+        this.saveAdsToCache(this.state.ads);
         this.checkSearchAlerts(true);
         const nextSig = this.state.ads.map(a=>`${a.id}:${a.status}:${a.createdAt}:${(a.badges||[]).join(',')}`).join('|');
         if(prevSig !== nextSig){
@@ -2214,8 +2370,12 @@ const App = {
           if(currentView === 'home') this.renderHome(true);
           else if(currentView === 'listings') this.renderListings();
         }
+      } else {
+        this.state.adsLoading = false;
       }
-    }catch(e){ /* silencieux */ }
+    }catch(e){
+      this.state.adsLoading = false;
+    }
     finally { this._publicAdsRefreshing = false; }
   },
   /* ---------- ACCUEIL ---------- */
@@ -2225,16 +2385,21 @@ const App = {
       this.refreshAppConfig(false);
     }
     const validAds = this.state.ads.filter(a=>this.isPublicAd(a));
-    const premium = validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
-    const recent = [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
+    const showSkeleton = Boolean(this.state.adsLoading && !validAds.length);
+    const premium = showSkeleton ? [] : validAds.filter(a=>a.badges.includes('premium')).slice(0,4);
+    const recent = showSkeleton ? [] : [...validAds].sort((a,b)=>b.createdAt-a.createdAt).slice(0,12);
 
     this.renderPartnerBanners();
 
     let recentGrid = '';
-    recent.forEach((ad,i)=>{
-      recentGrid += this.adCardHTML(ad);
-      if(i===7) recentGrid += this.inlineBannerHTML();
-    });
+    if(showSkeleton){
+      recentGrid = this.adSkeletonGridHTML(8);
+    } else {
+      recent.forEach((ad,i)=>{
+        recentGrid += this.adCardHTML(ad);
+        if(i===7) recentGrid += this.inlineBannerHTML();
+      });
+    }
 
     document.getElementById('app').innerHTML = `
       ${premium.length ? `
@@ -2385,6 +2550,16 @@ const App = {
       document.getElementById('app').innerHTML = `<div class="empty-state"><div class="emoji">📦</div><p>Cette annonce a été archivée (plus de 60 jours) et n'est plus disponible en public.</p><button class="btn-primary" onclick="App.go('listings')">Voir les annonces actives</button></div>`;
       return;
     }
+    if(ad._partial && this.isDirectSupabaseReady() && this._hydratingAdId !== ad.id){
+      this._hydratingAdId = ad.id;
+      this.fetchFullAdById(ad.id).then(full=>{
+        this._hydratingAdId = null;
+        if(full){
+          const current = location.hash.replace('#','').replace(/^\//,'');
+          if(current === 'ad:' + ad.id) this.renderAdDetail(ad.id);
+        }
+      }).catch(()=>{ this._hydratingAdId = null; });
+    }
     ad.views = (ad.views||0) + 1;
     if(this.isDirectSupabaseReady()){
       this.sbRpc('increment_ad_views', { p_ad_id: ad.id }).catch(()=>{});
@@ -2488,10 +2663,10 @@ const App = {
       <div class="detail-layout">
         <div>
           <div class="gallery-main" id="galleryMain" onclick="App.openLightbox('${ad.id}', 0)">
-            <img id="galleryMainImg" src="${ad.photos[0]}">
+            <img id="galleryMainImg" src="${(Array.isArray(ad.photos) && ad.photos[0]) ? ad.photos[0] : ph('Airbubess','600')}" alt="${this.escapeHtml(ad.title)}">
           </div>
           <div class="gallery-thumbs">
-            ${ad.photos.map((p,i)=>`<img src="${p}" class="${i===0?'active':''}" onclick="App.setGalleryImg('${ad.id}',${i})">`).join('')}
+            ${(Array.isArray(ad.photos) ? ad.photos : []).map((p,i)=>`<img src="${p}" class="${i===0?'active':''}" loading="lazy" decoding="async" onclick="App.setGalleryImg('${ad.id}',${i})">`).join('')}
           </div>
           <div class="detail-card" style="margin-top:16px;">
             <div class="badges" style="position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:8px;">${badgesHtml}${ad.gratuit?'<span class="badge gratuit">Gratuit</span>':''}</div>
@@ -3922,7 +4097,7 @@ const App = {
     const statusEl = document.getElementById('photoStatus');
     if(statusEl) statusEl.textContent = '⏳ Compression automatique des photos en cours...';
     try{
-      const compressedList = await Promise.all(batch.map(file => this.compressImageFile(file, 960, 0.72)));
+      const compressedList = await Promise.all(batch.map(file => this.compressImageFile(file, 1000, 0.8, 200 * 1024)));
       for(const dataUrl of compressedList){
         if(dataUrl && d.photos.length < 8) d.photos.push(dataUrl);
       }
@@ -4345,8 +4520,8 @@ const App = {
         const rawPhotos = Array.isArray(d.photos) && d.photos.length ? d.photos : [ph('Airbubess','200')];
         const safePhotos = [];
         for(const p of rawPhotos){
-          if(typeof p === 'string' && p.startsWith('data:image/') && p.length > 450000){
-            safePhotos.push(await this.compressDataUrl(p, 800, 0.65));
+          if(typeof p === 'string' && p.startsWith('data:image/') && p.length > 275000){
+            safePhotos.push(await this.compressDataUrl(p, 1000, 0.8, 200 * 1024));
           } else {
             safePhotos.push(p);
           }
