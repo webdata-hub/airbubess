@@ -296,87 +296,8 @@ const DEMO_USERS = [
   { id:'u8', name:'Mamadou Sow', phone:'76 678 90 12', email:'mamadou.sow@example.sn', type:'particulier', role:'user', blocked:false }
 ];
 
-/* ---------------------- DONNÉES : ANNONCES DÉMO ---------------------- */
+/* ---------------------- DONNÉES : SIGNALEMENTS (chargés depuis Supabase) ---------------------- */
 function daysAgo(n){ return Date.now() - n*86400000; }
-const DEMO_ADS = [
-  { id:'ad1', title:'Toyota RAV4 2018 full options', description:"Toyota RAV4 2018, importée d'Europe, entretien à jour, climatisation, caméra de recul, jantes alu. Véhicule visible aux Almadies, dossier complet disponible.",
-    price:12500000, gratuit:false, category:'vehicules', subcategory:'voitures', region:'Dakar', ville:'Dakar', quartier:'Almadies',
-    photos:[ph('Toyota RAV4','12'),ph('Intérieur','200'),ph('Arrière véhicule','30')], sellerId:'u4', status:'Validee',
-    badges:['premium'], createdAt:daysAgo(1), views:212, attrs:{marque:'Toyota',modele:'RAV4',annee:2018,kilometrage:78000,carburant:'Essence',boite:'Automatique'} },
-  { id:'ad2', title:'Yamaha DT 125 en bon état', description:"Moto Yamaha DT 125, papiers en règle, idéale pour la ville comme pour la brousse. Peu servie.",
-    price:950000, gratuit:false, category:'vehicules', subcategory:'motos', region:'Thiès', ville:'Mbour', quartier:'Saly',
-    photos:[ph('Yamaha DT125','200')], sellerId:'u5', status:'Validee', badges:[], createdAt:daysAgo(3), views:64,
-    attrs:{marque:'Yamaha',annee:2016,cylindree:125} },
-  { id:'ad3', title:'Location Hyundai i10 - courte et longue durée', description:"Location de Hyundai i10 climatisée, avec ou sans chauffeur. Disponible immédiatement à Yoff.",
-    price:25000, gratuit:false, category:'vehicules', subcategory:'location-voitures', region:'Dakar', ville:'Dakar', quartier:'Yoff',
-    photos:[ph('Hyundai i10','340')], sellerId:'u4', status:'Validee', badges:['urgent','pro'], createdAt:daysAgo(0), views:98,
-    attrs:{marque:'Hyundai',prixJour:25000} },
-  { id:'ad4', title:'Appartement 3 pièces avec vue mer - Almadies', description:"Bel appartement de 3 pièces situé aux Almadies, proche de la plage, résidence sécurisée avec ascenseur et parking.",
-    price:85000000, gratuit:false, category:'immobilier', subcategory:'appartements-vente', region:'Dakar', ville:'Dakar', quartier:'Almadies',
-    photos:[ph('Appartement Almadies','160'),ph('Salon','170'),ph('Cuisine équipée','180')], sellerId:'u2', status:'Validee',
-    badges:['premium'], createdAt:daysAgo(2), views:301, attrs:{superficie:120,chambres:3,etage:'4ème étage'} },
-  { id:'ad5', title:'Villa duplex à Saly avec piscine', description:"Villa duplex 5 chambres avec piscine privée, jardin arboré, idéale pour résidence secondaire ou location saisonnière.",
-    price:120000000, gratuit:false, category:'immobilier', subcategory:'maisons-vente', region:'Thiès', ville:'Mbour', quartier:'Saly',
-    photos:[ph('Villa Saly','20'),ph('Piscine','195')], sellerId:'u3', status:'Validee', badges:[], createdAt:daysAgo(5), views:145,
-    attrs:{superficie:400,chambres:5} },
-  { id:'ad6', title:'Terrain titré 300m² à Diamniadio', description:"Terrain titré, viabilisé, bien situé proche de la nouvelle ville de Diamniadio. Idéal pour construction ou investissement.",
-    price:15000000, gratuit:false, category:'immobilier', subcategory:'terrains', region:'Dakar', ville:'Rufisque', quartier:'Diamniadio',
-    photos:[ph('Terrain Diamniadio','90')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(6), views:88,
-    attrs:{superficie:300,titre:'Titre foncier'} },
-  { id:'ad7', title:'Studio meublé à louer - Sicap Liberté', description:"Studio meublé, cuisine équipée, eau et électricité inclus. Quartier calme, proche des commerces.",
-    price:150000, gratuit:false, category:'immobilier', subcategory:'location-immobilier', region:'Dakar', ville:'Dakar', quartier:'Sicap Liberté',
-    photos:[ph('Studio meublé','260')], sellerId:'u2', status:'Validee', badges:['urgent'], createdAt:daysAgo(0), views:176,
-    attrs:{superficie:28,chambres:1,loyerMensuel:150000} },
-  { id:'ad8', title:'iPhone 13 Pro Max 256GB', description:"iPhone 13 Pro Max, 256GB, coloris graphite, batterie à 91%, aucune rayure, avec chargeur et boîte d'origine.",
-    price:450000, gratuit:false, category:'electronique', subcategory:'telephones', region:'Dakar', ville:'Dakar', quartier:'Plateau',
-    photos:[ph('iPhone 13 Pro Max','260'),ph('Boîte + accessoires','265')], sellerId:'u6', status:'Validee', badges:['premium','pro'],
-    createdAt:daysAgo(1), views:409, attrs:{marque:'Apple',stockage:'256GB',etat:'Comme neuf'} },
-  { id:'ad9', title:'MacBook Air M1 2020', description:"MacBook Air M1, 8Go RAM, 256Go SSD, très bon état, utilisé pour bureautique uniquement.",
-    price:620000, gratuit:false, category:'electronique', subcategory:'ordinateurs', region:'Dakar', ville:'Dakar', quartier:'Mermoz',
-    photos:[ph('MacBook Air M1','210')], sellerId:'u8', status:'Validee', badges:[], createdAt:daysAgo(4), views:132,
-    attrs:{marque:'Apple',ram:8,stockage:'256GB SSD',etat:'Occasion'} },
-  { id:'ad10', title:'Samsung Galaxy Tab S6', description:"Tablette Samsung Galaxy Tab S6 avec stylet S Pen, écran AMOLED, très bon état général.",
-    price:180000, gratuit:false, category:'electronique', subcategory:'tablettes', region:'Kaolack', ville:'Kaolack', quartier:'Centre',
-    photos:[ph('Galaxy Tab S6','280')], sellerId:'u7', status:'En_attente', badges:[], createdAt:daysAgo(0), views:5,
-    attrs:{marque:'Samsung',etat:'Bon état'} },
-  { id:'ad11', title:'Ensemble boubou sénégalais homme brodé', description:"Bel ensemble traditionnel brodé main, tissu bazin riche, taille M/L, porté une seule fois.",
-    price:25000, gratuit:false, category:'mode', subcategory:'vetements', region:'Diourbel', ville:'Touba', quartier:'Darou Khoudoss',
-    photos:[ph('Boubou brodé','40')], sellerId:'u3', status:'Validee', badges:[], createdAt:daysAgo(7), views:47,
-    attrs:{taille:'M/L',genre:'Homme'} },
-  { id:'ad12', title:'Chaussures Nike Air Max (import)', description:"Baskets Nike Air Max pointure 42, très peu portées.",
-    price:35000, gratuit:false, category:'mode', subcategory:'chaussures', region:'Dakar', ville:'Guédiawaye', quartier:'Golf Sud',
-    photos:[ph('Nike Air Max','340')], sellerId:'u5', status:'Refusee', refusalReason:"Suspicion de contrefaçon — merci de fournir une preuve d'authenticité.",
-    badges:[], createdAt:daysAgo(2), views:12, attrs:{pointure:42,genre:'Homme'} },
-  { id:'ad13', title:'Canapé 5 places en cuir', description:"Canapé 5 places en cuir véritable, très confortable, état impeccable, cause déménagement.",
-    price:275000, gratuit:false, category:'maison-jardin', subcategory:'meubles', region:'Dakar', ville:'Dakar', quartier:'Parcelles Assainies',
-    photos:[ph('Canapé cuir','25')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(3), views:71,
-    attrs:{matiere:'Cuir',etat:'Occasion'} },
-  { id:'ad14', title:'Réfrigérateur Samsung 350L', description:"Réfrigérateur Samsung 350 litres, No Frost, très économe en énergie, fonctionne parfaitement.",
-    price:195000, gratuit:false, category:'maison-jardin', subcategory:'electromenager', region:'Saint-Louis', ville:'Saint-Louis', quartier:'Sor',
-    photos:[ph('Réfrigérateur Samsung','205')], sellerId:'u2', status:'Validee', badges:[], createdAt:daysAgo(5), views:54,
-    attrs:{marque:'Samsung',etat:'Occasion'} },
-  { id:'ad15', title:'Recrutement Développeur Web Junior', description:"Notre boutique recherche un développeur web junior (HTML, CSS, JS) pour renforcer notre équipe technique à Dakar. Salaire selon profil et expérience.",
-    price:0, gratuit:true, category:'emploi', subcategory:'offres-emploi', region:'Dakar', ville:'Dakar', quartier:'Plateau',
-    photos:[ph('Recrutement Dev Web','215')], sellerId:'u6', status:'Validee', badges:['pro'], createdAt:daysAgo(1), views:233,
-    attrs:{contrat:'CDI',secteur:'Informatique'} },
-  { id:'ad16', title:'Cours particuliers de Mathématiques - Terminale', description:"Professeur expérimenté propose des cours particuliers de mathématiques niveau Terminale S, à domicile ou en ligne.",
-    price:5000, gratuit:false, category:'services', subcategory:'cours', region:'Dakar', ville:'Dakar', quartier:'Sicap Liberté',
-    photos:[ph('Cours Maths','230')], sellerId:'u7', status:'Validee', badges:[], createdAt:daysAgo(2), views:66,
-    attrs:{matiere:'Mathématiques',niveau:'Terminale'} },
-  { id:'ad17', title:'Chiot Berger Allemand pure race', description:"Chiot berger allemand de 3 mois, vacciné et vermifugé, pedigree disponible sur demande.",
-    price:150000, gratuit:false, category:'animaux', subcategory:'chiens-chats', region:'Thiès', ville:'Thiès', quartier:'Thiès Nord',
-    photos:[ph('Chiot Berger Allemand','35')], sellerId:'u8', status:'En_attente', badges:['urgent'], createdAt:daysAgo(0), views:19,
-    attrs:{race:'Berger Allemand',age:3} },
-  { id:'ad18', title:'Sac de riz brisé 50kg - qualité supérieure', description:"Riz brisé local de qualité supérieure, sac de 50kg, disponible en grande quantité pour revendeurs.",
-    price:22500, gratuit:false, category:'agriculture', subcategory:'recoltes', region:'Kaolack', ville:'Kaolack', quartier:'Centre',
-    photos:[ph('Riz brisé 50kg','50')], sellerId:'u1', status:'Validee', badges:[], createdAt:daysAgo(6), views:39,
-    attrs:{produit:'Riz brisé',quantite:50} }
-];
-
-const DEMO_REPORTS = [
-  { id:'rep1', adId:'ad12', reason:'Contenu suspect (contrefaçon)', message:"Ces baskets ressemblent à une contrefaçon, le prix est anormalement bas.", reporterName:'Ibrahima Fall', createdAt:daysAgo(1), resolved:false },
-  { id:'rep2', adId:'ad8', reason:'Prix suspect', message:"Prix très bas pour un iPhone 13 Pro Max en bon état, à vérifier.", reporterName:'Khadija Ba', createdAt:daysAgo(0), resolved:false }
-];
 
 const CHAT_REPLIES = [
   "Bonjour, oui l'annonce est toujours disponible.",
@@ -426,29 +347,16 @@ function isValidSenegalPhone(raw){
 /* ---------------------- ÉTAT DE L'APPLICATION ---------------------- */
 const App = {
   state: {
-    ads: JSON.parse(JSON.stringify(DEMO_ADS)),
+    ads: [],
     users: DEMO_USERS,
-    reports: JSON.parse(JSON.stringify(DEMO_REPORTS)),
+    reports: [],
     currentUser: null,
     favorites: new Set(),
-    chats: [
-      { id:'c1', adId:'ad4', adTitle:'Appartement 3 pièces avec vue mer - Almadies', withId:'u2', withName:'Fatou Sarr',
-        messages:[
-          {from:'them', text:"Bonjour, votre appartement aux Almadies est-il toujours disponible ?", time:'09:12'},
-          {from:'me', text:"Bonjour, oui il est toujours disponible !", time:'09:20'},
-          {from:'them', text:"Parfait, le prix est-il négociable ?", time:'09:22'}
-        ]},
-      { id:'c2', adId:'ad1', adTitle:'Toyota RAV4 2018 full options', withId:'u4', withName:'Sénégal Auto Plus',
-        messages:[
-          {from:'them', text:"Bonjour, merci pour votre intérêt pour la Toyota RAV4.", time:'Hier'},
-          {from:'me', text:"Bonjour, est-ce que le véhicule a eu un accident ?", time:'Hier'},
-          {from:'them', text:"Non aucun accident, entretien à jour, dossier complet disponible.", time:'Hier'}
-        ]}
-    ],
+    chats: [],
     filters: { category:null, subcategory:null, region:null, ville:null, quartier:null, minPrice:'', maxPrice:'', sort:'recent', query:'', gratuitOnly:false },
     postDraft: null,
     otp: { method:'phone', contact:'', code:'', onSuccess:null },
-    activeChatId:'c1',
+    activeChatId: null,
     notifs: [],        // notifications serveur de l'utilisateur connecté
     searchAlerts: [],  // alertes de recherche sauvegardées localement
     searchAlertNotifs: [], // nouvelles annonces correspondant aux alertes
@@ -693,7 +601,7 @@ const App = {
     };
   },
   PUBLIC_ADS_CACHE_KEY: 'airbubess_public_ads_cache_v1',
-  PUBLIC_ADS_LIMIT: 24,
+  PUBLIC_ADS_LIMIT: 20,
   ADS_CARD_SELECT_FULL: 'id,title,price,gratuit,category,subcategory,region,ville,quartier,status,badges,photos,seller_id,created_at,etat,livraison_disponible',
   ADS_CARD_SELECT_SAFE: 'id,title,price,gratuit,category,subcategory,region,ville,quartier,status,badges,photos,seller_id,created_at',
   loadAdsFromCache(){
@@ -742,7 +650,7 @@ const App = {
       }catch(__){}
     }
   },
-  async fetchPublicAdsLite(limit = 24, useUserToken = false){
+  async fetchPublicAdsLite(limit = 20, useUserToken = false){
     const n = Math.max(1, Math.min(200, Number(limit) || this.PUBLIC_ADS_LIMIT));
     const sel = this._adsCardSelectMode === 'safe' ? this.ADS_CARD_SELECT_SAFE : this.ADS_CARD_SELECT_FULL;
     let res = await this.sbRestFetch(`/ads?select=${sel}&order=created_at.desc&limit=${n}`, { method:'GET' }, useUserToken);
@@ -851,7 +759,7 @@ const App = {
       _partial: isPartial
     };
   },
-  compressDataUrl(dataUrl, maxDim = 1000, quality = 0.8, maxBytes = 200 * 1024){
+  compressDataUrl(dataUrl, maxDim = 900, quality = 0.75, maxBytes = 150 * 1024){
     return new Promise(resolve=>{
       if(!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')){
         resolve(dataUrl);
@@ -871,14 +779,14 @@ const App = {
           let srcW = img.naturalWidth || img.width;
           let srcH = img.naturalHeight || img.height;
           if(!srcW || !srcH){ resolve(dataUrl); return; }
-          const targetDims = [maxDim, Math.min(maxDim, 840), Math.min(maxDim, 680)];
-          const qualities = [quality, Math.max(0.5, quality - 0.1), 0.62, 0.54, 0.46];
+          const targetDims = [maxDim, Math.min(maxDim, 760), Math.min(maxDim, 620)];
+          const qualities = [quality, Math.max(0.45, quality - 0.1), 0.58, 0.5, 0.42];
           let bestOut = null;
           let preferredMime = 'image/jpeg';
           try{
             const probe = document.createElement('canvas');
             probe.width = 2; probe.height = 2;
-            if(probe.toDataURL('image/webp', 0.8).startsWith('data:image/webp')){
+            if(probe.toDataURL('image/webp', 0.75).startsWith('data:image/webp')){
               preferredMime = 'image/webp';
             }
           }catch(_){}
@@ -917,7 +825,7 @@ const App = {
       img.src = dataUrl;
     });
   },
-  compressImageFile(file, maxDim = 1000, quality = 0.8, maxBytes = 200 * 1024){
+  compressImageFile(file, maxDim = 900, quality = 0.75, maxBytes = 150 * 1024){
     return new Promise(resolve=>{
       const reader = new FileReader();
       reader.onload = async e=>{
@@ -1392,9 +1300,6 @@ const App = {
           this.checkSearchAlerts(true);
         } else {
           this.state.adsLoading = false;
-          if(!this.state.adsLoaded && !this.state.ads.length){
-            this.state.ads = JSON.parse(JSON.stringify(DEMO_ADS));
-          }
         }
         if(profRes.ok && Array.isArray(profRes.data)){
           this.state.users = profRes.data.map(p=>({
@@ -1440,7 +1345,6 @@ const App = {
       }catch(e){
         this.state.adsLoading = false;
         if(!this.state.adsLoaded && !this.state.ads.length){
-          this.state.ads = JSON.parse(JSON.stringify(DEMO_ADS));
           this.route();
         }
       }
@@ -1451,13 +1355,21 @@ const App = {
       const cfg = await cfgRes.json();
       if(!cfg || !cfg.ok || !cfg.supabaseConfigured){
         this.state.supabaseEnabled = false;
+        this.state.adsLoading = false;
+        this.route();
         return;
       }
       this.state.supabaseEnabled = true;
       const bootRes = await fetch('/api/bootstrap', { headers: this.authHeaders(false), cache:'no-store' });
       const boot = await bootRes.json();
       if(boot && boot.ok && boot.mode === 'supabase'){
-        if(Array.isArray(boot.ads)) this.state.ads = boot.ads;
+        if(Array.isArray(boot.ads)){
+          this.state.ads = boot.ads.slice(0, this.PUBLIC_ADS_LIMIT);
+          this.state.adsLoaded = true;
+          this.state.adsFromCache = false;
+          this.saveAdsToCache(this.state.ads);
+        }
+        this.state.adsLoading = false;
         if(Array.isArray(boot.users)) this.state.users = boot.users;
         if(Array.isArray(boot.banners) && boot.banners.length) this.state.banners = boot.banners;
         if(Array.isArray(boot.creditPartners) && boot.creditPartners.length) this.state.creditPartners = boot.creditPartners;
@@ -1471,8 +1383,14 @@ const App = {
           this.applySiteSettings();
         }
         this.route();
+      } else {
+        this.state.adsLoading = false;
+        this.route();
       }
-    }catch(e){ /* mode démo local si serveur hors ligne */ }
+    }catch(e){
+      this.state.adsLoading = false;
+      this.route();
+    }
   },
   async loadUserSessionData(){
     if(!this.state.supabaseEnabled || !this.state.userToken) return;
@@ -2296,9 +2214,10 @@ const App = {
     const msg = `Bonjour, je suis intéressé par votre annonce « ${String(adTitle || 'votre annonce').trim()} » sur Airbubess.`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
   },
-  adCardHTML(ad){
+  adCardHTML(ad, opts = {}){
     const fav = this.state.favorites.has(ad.id);
     const meta = this.getAdMetaFields(ad);
+    const isPriority = Boolean(opts && opts.priority);
     const badgesHtml = (ad.badges || []).map(b=>`<span class="badge ${b}">${b}</span>`).join('')
       + (ad.gratuit ? '<span class="badge gratuit">Gratuit</span>' : '')
       + (meta.livraison ? '<span class="badge livraison">🚚 Livraison</span>' : '');
@@ -2313,9 +2232,10 @@ const App = {
       ? `<span class="status-tag">Archivée</span>`
       : (ad.status!=='Validee' ? `<span class="status-tag">${this.statusLabel(ad.status)}</span>` : '');
     const firstPhoto = (Array.isArray(ad.photos) && ad.photos[0]) ? ad.photos[0] : ph('Airbubess','200');
+    const imgLoadAttrs = isPriority ? 'fetchpriority="high" decoding="async"' : 'loading="lazy" decoding="async"';
     return `<div class="ad-card" onclick="App.go('ad','${ad.id}')">
       <div class="thumb-wrap">
-        <img src="${firstPhoto}" alt="${this.escapeHtml(ad.title)}" loading="lazy" decoding="async">
+        <img src="${firstPhoto}" alt="${this.escapeHtml(ad.title)}" ${imgLoadAttrs}>
         <div class="badges">${badgesHtml}</div>
         <button class="fav-btn ${fav?'active':''}" onclick="event.stopPropagation(); App.toggleFavorite('${ad.id}')">${fav?'♥':'♡'}</button>
         <button class="share-btn-card" title="Partager cette annonce" aria-label="Partager cette annonce" onclick="event.stopPropagation(); App.shareAd('${ad.id}')">${this.ICONS.share}</button>
@@ -2391,12 +2311,16 @@ const App = {
 
     this.renderPartnerBanners();
 
+    let priorityUsed = 0;
+    const premiumGrid = premium.map(a=>this.adCardHTML(a, { priority: (priorityUsed++) < 4 })).join('');
     let recentGrid = '';
     if(showSkeleton){
       recentGrid = this.adSkeletonGridHTML(8);
+    } else if(!recent.length && !premium.length){
+      recentGrid = `<div class="empty-state" style="grid-column:1/-1;"><div class="emoji">📭</div><p>Aucune annonce publiée pour le moment.</p><button class="btn-primary" onclick="App.go('post')">+ Déposer la première annonce</button></div>`;
     } else {
       recent.forEach((ad,i)=>{
-        recentGrid += this.adCardHTML(ad);
+        recentGrid += this.adCardHTML(ad, { priority: (priorityUsed++) < 4 });
         if(i===7) recentGrid += this.inlineBannerHTML();
       });
     }
@@ -2404,7 +2328,7 @@ const App = {
     document.getElementById('app').innerHTML = `
       ${premium.length ? `
       <div class="section-title"><h2>⭐ Annonces Premium</h2><a onclick="App.go('listings')">Voir tout</a></div>
-      <div class="listing-grid">${premium.map(a=>this.adCardHTML(a)).join('')}</div>` : ''}
+      <div class="listing-grid">${premiumGrid}</div>` : ''}
 
       <div class="section-title"><h2>Annonces récentes</h2><a onclick="App.go('listings')">Voir tout</a></div>
       <div class="listing-grid">${recentGrid}</div>
@@ -2523,7 +2447,7 @@ const App = {
     if(results.length===0){
       grid = `<div class="empty-state" style="grid-column:1/-1;"><div class="emoji">🔍</div><p>Aucune annonce ne correspond à votre recherche.</p></div>`;
     } else {
-      results.forEach((ad,i)=>{ grid += this.adCardHTML(ad); if(i===5) grid += this.inlineBannerHTML(); });
+      results.forEach((ad,i)=>{ grid += this.adCardHTML(ad, { priority: i < 4 }); if(i===5) grid += this.inlineBannerHTML(); });
     }
     document.getElementById('listingsGrid').innerHTML = grid;
     this.refreshFavCount();
@@ -4097,7 +4021,7 @@ const App = {
     const statusEl = document.getElementById('photoStatus');
     if(statusEl) statusEl.textContent = '⏳ Compression automatique des photos en cours...';
     try{
-      const compressedList = await Promise.all(batch.map(file => this.compressImageFile(file, 1000, 0.8, 200 * 1024)));
+      const compressedList = await Promise.all(batch.map(file => this.compressImageFile(file, 900, 0.75, 150 * 1024)));
       for(const dataUrl of compressedList){
         if(dataUrl && d.photos.length < 8) d.photos.push(dataUrl);
       }
@@ -4520,8 +4444,8 @@ const App = {
         const rawPhotos = Array.isArray(d.photos) && d.photos.length ? d.photos : [ph('Airbubess','200')];
         const safePhotos = [];
         for(const p of rawPhotos){
-          if(typeof p === 'string' && p.startsWith('data:image/') && p.length > 275000){
-            safePhotos.push(await this.compressDataUrl(p, 1000, 0.8, 200 * 1024));
+          if(typeof p === 'string' && p.startsWith('data:image/') && p.length > 205000){
+            safePhotos.push(await this.compressDataUrl(p, 900, 0.75, 150 * 1024));
           } else {
             safePhotos.push(p);
           }
