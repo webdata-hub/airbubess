@@ -2376,15 +2376,38 @@ const App = {
       attrs.deplacement_visite === true ||
       String(attrs.deplacementVisite || '').toLowerCase() === 'oui'
     );
-    const whatsapp = String((ad && ad.whatsapp) || attrs.whatsapp || '').trim();
+    const rawWa = String((ad && ad.whatsapp) || attrs.whatsapp || '').trim();
+    const whatsapp = this.cleanAdWhatsapp(rawWa);
     const couleur = String((ad && ad.couleur) || attrs.couleur || '').trim();
     const matiere = String((ad && ad.matiere) || attrs.matiere || '').trim();
     const marque = String((ad && ad.marque) || attrs.marque || '').trim();
     const genre = String((ad && ad.genre) || attrs.genre || '').trim();
     return { etat, livraison, deplacement, whatsapp, couleur, matiere, marque, genre };
   },
+  cleanAdWhatsapp(rawPhone){
+    const s = String(rawPhone || '').trim();
+    if(!s) return '';
+    let digits = s.replace(/\D+/g, '');
+    if(digits.startsWith('00')) digits = digits.slice(2);
+    const localDigits = digits.startsWith('221') && digits.length > 9 ? digits.slice(3) : digits;
+    if(!localDigits || localDigits === '787777878' || digits === '787777878' || digits === '221787777878') return '';
+    return s;
+  },
+  formatTelHref(rawPhone){
+    const cleaned = this.cleanAdWhatsapp(rawPhone);
+    if(!cleaned) return '';
+    const trimmed = cleaned.trim();
+    const digits = trimmed.replace(/\D+/g, '');
+    if(digits.length < 8 || digits.length > 15) return '';
+    if(trimmed.startsWith('+')) return `tel:+${digits}`;
+    if(trimmed.startsWith('00')) return `tel:+${digits.slice(2)}`;
+    if(digits.startsWith('221') && digits.length >= 11) return `tel:+${digits}`;
+    return `tel:+221${digits}`;
+  },
   formatWhatsAppHref(rawPhone, adTitle){
-    let digits = String(rawPhone || '').replace(/\D+/g, '');
+    const cleaned = this.cleanAdWhatsapp(rawPhone);
+    if(!cleaned) return '';
+    let digits = cleaned.replace(/\D+/g, '');
     if(digits.startsWith('00')) digits = digits.slice(2);
     if(digits.length === 9) digits = '221' + digits;
     if(digits.length < 8 || digits.length > 15) return '';
@@ -2753,8 +2776,9 @@ const App = {
       adMeta.deplacement ? '<span class="detail-price-tag is-delivery">🚗 Déplacement / Visite possible</span>' : ''
     ].filter(Boolean).join('');
 
-    const waPhone = adMeta.whatsapp || (seller && seller.phone ? seller.phone : '');
-    const waHref = this.formatWhatsAppHref(waPhone, ad.title);
+    const waPhone = adMeta.whatsapp;
+    const telHref = waPhone ? this.formatTelHref(waPhone) : '';
+    const waHref = waPhone ? this.formatWhatsAppHref(waPhone, ad.title) : '';
 
     const badgesHtml = (ad.badges || []).map(b=>`<span class="badge ${b}">${b}</span>`).join('')
       + (adMeta.livraison ? '<span class="badge livraison">🚚 Livraison</span>' : '');
@@ -2823,11 +2847,11 @@ const App = {
             <div class="action-row">
               ${waHref ? `<a class="whatsapp-contact-btn" href="${this.escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer">${this.ICONS.wa} Contacter sur WhatsApp</a>` : ''}
               <button class="report-link" style="margin:2px 0 4px;" onclick="App.openReportModal('${this.escapeHtml(ad.id)}')">🚩 Signaler cette annonce</button>
-              <button class="phone-reveal" id="phoneBtn" onclick="App.revealPhone('${this.escapeHtml(ad.id)}')">📞 Afficher le numéro</button>
+              ${telHref ? `<a class="phone-reveal" id="phoneBtn" style="display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;" href="${this.escapeHtml(telHref)}">📞 Appeler ${this.escapeHtml(waPhone)}</a>` : ''}
               <button class="chat-btn" onclick="App.startChatWithAd('${this.escapeHtml(ad.id)}')">💬 Contacter par message</button>
               <button class="btn-secondary" onclick="App.toggleFavorite('${this.escapeHtml(ad.id)}', true)">${fav?'♥ Retirer des favoris':'♡ Ajouter aux favoris'}</button>
               <button class="btn-secondary" onclick="App.shareAd('${this.escapeHtml(ad.id)}')">↗ Partager cette annonce</button>
-              <button class="btn-secondary" onclick="App.go('vitrine','${this.escapeHtml(seller.id)}')">🏬 Voir la vitrine du vendeur</button>
+              ${seller ? `<button class="btn-secondary" onclick="App.go('vitrine','${this.escapeHtml(seller.id)}')">🏬 Voir la vitrine du vendeur</button>` : ''}
             </div>
           </div>
           ${seller && seller.type==='pro' ? `<div class="seller-card"><h4 style="margin:0 0 6px;font-size:13.5px;">À propos de la boutique</h4><p style="font-size:12.5px;color:var(--text-muted);margin:0;">${seller.shopDesc||''}</p></div>` : ''}
@@ -2852,10 +2876,16 @@ const App = {
   },
   revealPhone(adId){
     const ad = this.state.ads.find(a=>a.id===adId);
-    const seller = this.userById(ad.sellerId);
+    const waPhone = ad ? this.getAdMetaFields(ad).whatsapp : '';
+    const telHref = this.formatTelHref(waPhone);
     const btn = document.getElementById('phoneBtn');
-    btn.outerHTML = `<a class="phone-reveal" style="display:block;text-align:center;text-decoration:none;" href="tel:+221${seller.phone.replace(/\s/g,'')}">📞 Appeler ${seller.phone}</a>`;
-    this.toast(`Numéro affiché : +221 ${seller.phone}`);
+    if(!btn) return;
+    if(!telHref){
+      btn.remove();
+      return;
+    }
+    btn.outerHTML = `<a class="phone-reveal" style="display:flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;" href="${this.escapeHtml(telHref)}">📞 Appeler ${this.escapeHtml(waPhone)}</a>`;
+    this.toast(`Numéro affiché : ${waPhone}`);
   },
 
   /* ---------- FAVORIS ---------- */
