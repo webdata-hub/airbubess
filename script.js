@@ -3924,10 +3924,9 @@ const App = {
   POST_ETAT_OPTIONS: ['Neuf', 'Occasion - Comme neuf', 'Occasion - Bon état'],
   renderPostForm(){
     if(!this.state.postDraft){
-      const defaultWa = this.state.currentUser && this.state.currentUser.phone ? this.state.currentUser.phone : '';
       this.state.postDraft = {
         step:1, title:'', description:'', price:'', gratuit:false, category:null, subcategory:null,
-        region:'', ville:'', quartier:'', etat:'', livraison_disponible:false, deplacement_visite:false, whatsapp:defaultWa,
+        region:'', ville:'', quartier:'', etat:'', livraison_disponible:false, deplacement_visite:false, whatsapp:'',
         photos:[], attrs:{}, sellerType: this.state.currentUser?this.state.currentUser.type:'particulier', shopName:''
       };
     }
@@ -4048,7 +4047,7 @@ const App = {
         </div>
         <div class="form-row">
           <label for="fldWhatsapp">Numéro WhatsApp * (+221)</label>
-          <input type="tel" id="fldWhatsapp" required aria-required="true" value="${this.escapeHtml(d.whatsapp||'')}" placeholder="Ex : +221 77 123 45 67" oninput="App.state.postDraft.whatsapp=this.value">
+          <input type="tel" id="fldWhatsapp" required aria-required="true" value="${this.escapeHtml(d.whatsapp||'')}" placeholder="Ex : 77 123 45 67" oninput="App.state.postDraft.whatsapp=this.value">
           <p class="hint" style="margin:4px 0 0;">Obligatoire — les acheteurs vous joindront directement via un bouton vert « Contacter sur WhatsApp ».</p>
         </div>
       `;
