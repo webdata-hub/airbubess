@@ -1610,6 +1610,7 @@ const App = {
     if(zone) zone.style.display = (view==='home') ? '' : 'none';
     const seoBlock = document.getElementById('seoHomeBlock');
     if(seoBlock) seoBlock.classList.toggle('hidden', !isHomeView);
+    if(view !== 'ad') this.resetDefaultSEO();
     switch(view){
       case 'home': this.renderHome(); break;
       case 'listings': this.renderListings(); break;
@@ -1640,6 +1641,88 @@ const App = {
   },
 
   /* ---------- UTILITAIRES ---------- */
+  DEFAULT_SEO_TITLE: 'Airbubess | Site de petites annonces gratuit au Sénégal (Dakar, Thiès, Mbour...)',
+  DEFAULT_SEO_DESC: 'Publiez et consultez des petites annonces gratuites au Sénégal sur Airbubess : voitures, immobilier, téléphones, emploi, services et mode à Dakar, Thiès, Saint-Louis et partout au Sénégal. Contact direct WhatsApp.',
+  setMetaTag(attr, key, content){
+    try{
+      let el = document.querySelector(`meta[${attr}="${key}"]`);
+      if(!el){
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', String(content || ''));
+    }catch(_){}
+  },
+  resetDefaultSEO(){
+    document.title = this.DEFAULT_SEO_TITLE;
+    this.setMetaTag('name', 'description', this.DEFAULT_SEO_DESC);
+    this.setMetaTag('property', 'og:title', this.DEFAULT_SEO_TITLE);
+    this.setMetaTag('property', 'og:description', this.DEFAULT_SEO_DESC);
+    this.setMetaTag('property', 'og:image', 'https://airbubess.vercel.app/og-image.png');
+    const oldLd = document.getElementById('adJsonLd');
+    if(oldLd) oldLd.remove();
+  },
+  updateAdSEO(ad){
+    if(!ad) return;
+    const titlePart = String(ad.title || 'Annonce').trim();
+    const cityPart = String(ad.ville || ad.region || '').trim();
+    const pageTitle = cityPart
+      ? `${titlePart} - ${cityPart} | Airbubess Sénégal`
+      : `${titlePart} | Airbubess Sénégal`;
+    const desc = String(ad.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)
+      || `${titlePart}${cityPart ? ' à ' + cityPart : ''} sur Airbubess Sénégal.`;
+    const httpImages = (Array.isArray(ad.photos) ? ad.photos : [])
+      .filter(p => typeof p === 'string' && /^https?:\/\//i.test(p));
+    const ogImg = httpImages[0] || 'https://airbubess.vercel.app/og-image.png';
+
+    document.title = pageTitle;
+    this.setMetaTag('name', 'description', desc);
+    this.setMetaTag('property', 'og:title', pageTitle);
+    this.setMetaTag('property', 'og:description', desc);
+    this.setMetaTag('property', 'og:image', ogImg);
+
+    const isExpired = this.isAdExpired(ad);
+    const cat = this.catById(ad.category);
+    const etatLow = String(ad.etat || '').toLowerCase();
+    const itemCondition = etatLow.includes('neuf')
+      ? 'https://schema.org/NewCondition'
+      : (etatLow ? 'https://schema.org/UsedCondition' : undefined);
+    const priceVal = ad.gratuit ? 0 : Math.max(0, Number(ad.price || 0));
+    const shareUrl = `${window.location.origin}${window.location.pathname}#ad:${encodeURIComponent(ad.id)}`;
+
+    const ld = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: titlePart,
+      description: String(ad.description || titlePart).trim().slice(0, 1000),
+      image: httpImages.length ? httpImages : ['https://airbubess.vercel.app/og-image.png'],
+      sku: String(ad.id),
+      category: cat ? cat.name : (ad.category || undefined),
+      offers: {
+        '@type': 'Offer',
+        url: shareUrl,
+        priceCurrency: 'XOF',
+        price: String(priceVal),
+        availability: isExpired ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+        ...(itemCondition ? { itemCondition } : {}),
+        areaServed: {
+          '@type': 'City',
+          name: cityPart || 'Sénégal'
+        }
+      }
+    };
+    try{
+      let script = document.getElementById('adJsonLd');
+      if(!script){
+        script = document.createElement('script');
+        script.id = 'adJsonLd';
+        script.type = 'application/ld+json';
+        document.head.appendChild(script);
+      }
+      script.textContent = JSON.stringify(ld).replace(/</g, '\\u003c');
+    }catch(_){}
+  },
   fmtPrice(n){ return new Intl.NumberFormat('fr-FR').format(n) + ' FCFA'; },
   SUR_DEVIS_DEFAULT_CATEGORIES: ['services', 'emploi'],
   isSurDevisDefaultCategory(categoryId){
@@ -2596,6 +2679,7 @@ const App = {
     const sub = this.subById(ad.category, ad.subcategory);
     const cat = this.catById(ad.category);
     const fav = this.state.favorites.has(ad.id);
+    this.updateAdSEO(ad);
 
     const rawDetails = (ad.details && typeof ad.details === 'object' && !Array.isArray(ad.details)) ? ad.details : {};
     const rawAttrs = (ad.attrs && typeof ad.attrs === 'object' && !Array.isArray(ad.attrs)) ? ad.attrs : {};
